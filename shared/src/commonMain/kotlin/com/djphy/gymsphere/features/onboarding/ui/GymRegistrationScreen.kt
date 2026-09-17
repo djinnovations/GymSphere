@@ -35,18 +35,27 @@ import kotlinx.coroutines.launch
 @Composable
 fun GymRegistrationScreen(
     viewModel: OnboardingViewModel = viewModel(),
+    isEditMode: Boolean = false,
     onAddProgramClick: () -> Unit,
     onEditProgramClick: (ProgramDto) -> Unit,
-    onComplete: () -> Unit
+    onComplete: () -> Unit,
 ) {
+    println("GymRegistrationScreen - isEditMode- $isEditMode")
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
+    LaunchedEffect(isEditMode) {
+        viewModel.initialize(isEditMode)
+    }
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
             when (event) {
                 OnboardingEvent.RegistrationSuccess -> {
+                    onComplete()
+                }
+
+                OnboardingEvent.ProfileUpdateSuccess -> {
                     onComplete()
                 }
             }
@@ -58,31 +67,47 @@ fun GymRegistrationScreen(
         bottomBar = {
             Column(modifier = Modifier.padding(16.dp).navigationBarsPadding()) {
                 GymSphereButton(
-                    onClick = viewModel::completeSetup,
+                    onClick = {
+                        if (isEditMode) {
+                            viewModel.updateProfile()
+                        } else {
+                            viewModel.completeSetup()
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth().height(56.dp),
                     enabled = !uiState.isLoading
                 ) {
                     if (uiState.isLoading) {
                         CircularProgressIndicator(color = Color.White, modifier = Modifier.size(24.dp))
                     } else {
-                        Text("Complete Setup & Launch Gym", fontWeight = FontWeight.Bold)
+                        Text(
+                            if (isEditMode)
+                                "Update Profile & Programs info"
+                            else "Complete Setup & Launch Gym",
+                            fontWeight = FontWeight.Bold
+                        )
                         Spacer(modifier = Modifier.width(8.dp))
                         Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null)
                     }
                 }
                 Spacer(modifier = Modifier.height(12.dp))
-                Button(
-                    onClick = {
-                        viewModel.saveAsDraft()
-                        scope.launch {
-                            snackbarHostState.showSnackbar("Draft saved successfully!")
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF1F3F4), contentColor = Color.DarkGray),
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Text("Save as Draft", fontWeight = FontWeight.SemiBold)
+                if (!isEditMode) {
+                    Button(
+                        onClick = {
+                            viewModel.saveAsDraft()
+                            scope.launch {
+                                snackbarHostState.showSnackbar("Draft saved successfully!")
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFFF1F3F4),
+                            contentColor = Color.DarkGray
+                        ),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text("Save as Draft", fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
         },
@@ -98,9 +123,9 @@ fun GymRegistrationScreen(
         ) {
             Spacer(modifier = Modifier.height(16.dp))
             
-            HeaderSection()
+            HeaderSection(isEditMode)
 
-            FacilityProfileSection(uiState, viewModel)
+            FacilityProfileSection(uiState, viewModel, isEditMode)
 
             ProgramsHeaderSection(onAddProgramClick)
 
@@ -118,15 +143,18 @@ fun GymRegistrationScreen(
 }
 
 @Composable
-fun HeaderSection() {
+fun HeaderSection(isEditMode: Boolean) {
     Column {
         Text(
-            "Gym Registration",
+            if (isEditMode) "Update Gym Profile" else "Gym Registration",
             style = MaterialTheme.typography.headlineLarge,
             fontWeight = FontWeight.Bold
         )
         Text(
-            "Set up your facility profile, programs, and pricing structure.",
+            if (isEditMode)
+                "Update your facility profile, programs, and pricing."
+            else
+                "Set up your facility profile, programs, and pricing structure.",
             style = MaterialTheme.typography.bodyMedium,
             color = Color.Gray
         )
@@ -134,7 +162,7 @@ fun HeaderSection() {
 }
 
 @Composable
-fun FacilityProfileSection(uiState: com.djphy.gymsphere.features.onboarding.OnboardingUiState, viewModel: OnboardingViewModel) {
+fun FacilityProfileSection(uiState: com.djphy.gymsphere.features.onboarding.OnboardingUiState, viewModel: OnboardingViewModel, isEditMode: Boolean) {
     GymSphereCard(modifier = Modifier.fillMaxWidth(), containerColor = Color.White) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -196,15 +224,17 @@ fun FacilityProfileSection(uiState: com.djphy.gymsphere.features.onboarding.Onbo
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
             )
 
-            ModernTextField(
-                value = uiState.password,
-                onValueChange = viewModel::onPasswordChange,
-                label = "Admin Password",
-                placeholder = "Create a secure password",
-                leadingIcon = Icons.Default.Lock,
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done)
-            )
+            if (!isEditMode) {
+                ModernTextField(
+                    value = uiState.password,
+                    onValueChange = viewModel::onPasswordChange,
+                    label = "Admin Password",
+                    placeholder = "Create a secure password",
+                    leadingIcon = Icons.Default.Lock,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done)
+                )
+            }
         }
     }
 }

@@ -18,6 +18,7 @@ data class MemberRenewal(
 )
 
 data class DashboardUiState(
+    val gymName: String = "",
     val lifetimeEarnings: Double = 0.0,
     val monthlyEarnings: Double = 0.0,
     val monthlyGrowth: String = "+8.2% vs last month",
@@ -63,6 +64,7 @@ class DashboardViewModel : ViewModel() {
 
                 gym?.let {
                     _uiState.value = _uiState.value.copy(
+                        gymName = gym.name,
                         lifetimeEarnings = gym.lifetime_earnings,
                         monthlyEarnings = gym.monthly_earnings,
                         activeMembers = gym.active_members_count,

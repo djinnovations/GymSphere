@@ -58,7 +58,8 @@ fun DashboardScreen(
     onAddMemberClick: () -> Unit = {},
     onNavigateToAttendance: () -> Unit = {},
     onNavigateToReports: () -> Unit = {},
-    onNavigateToMembers: () -> Unit = {}
+    onNavigateToMembers: () -> Unit = {},
+    onNavigateToGymProfile: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -68,7 +69,10 @@ fun DashboardScreen(
 
     Scaffold(
         topBar = {
-            DashboardTopBar()
+            DashboardTopBar(
+                gymName = uiState.gymName,
+                onProfileClick = onNavigateToGymProfile
+            )
         },
         bottomBar = {
             DashboardBottomNavigation(
@@ -137,32 +141,53 @@ fun DashboardScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DashboardTopBar() {
+fun DashboardTopBar(
+    gymName: String,
+    onProfileClick: () -> Unit
+) {
     TopAppBar(
         title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Icon(
                     Icons.Default.Info,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(24.dp)
                 )
+
                 Spacer(modifier = Modifier.width(8.dp))
+
                 Text(
-                    "IronPulse Gym",
+                    text = gymName.ifBlank { "Gym" },
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.primary
                 )
             }
         },
         actions = {
-            Box(
+            IconButton(
+                onClick = onProfileClick,
                 modifier = Modifier
-                    .padding(end = 16.dp)
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(Color.LightGray)
-            )
+                    .padding(end = 8.dp)
+                    .size(40.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(Color.LightGray),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Person,
+                        contentDescription = "Gym profile",
+                        tint = Color.DarkGray,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
         },
         colors = TopAppBarDefaults.topAppBarColors(
             containerColor = MaterialTheme.colorScheme.background

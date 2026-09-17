@@ -33,6 +33,7 @@ data class OnboardingUiState(
 
 sealed interface OnboardingEvent {
     data object RegistrationSuccess : OnboardingEvent
+    data object ProfileUpdateSuccess : OnboardingEvent
 }
 
 class OnboardingViewModel : ViewModel() {
@@ -45,9 +46,21 @@ class OnboardingViewModel : ViewModel() {
         extraBufferCapacity = 1
     )
     val events: SharedFlow<OnboardingEvent> = _events.asSharedFlow()
+    private var isInitialized = false
 
-    init {
-        loadDraft()
+    private var originalPrograms: List<ProgramDto> = emptyList()
+
+    fun initialize(isEditMode: Boolean) {
+        // Don't reload when coming back from AddProgramScreen.
+        if (isInitialized) return
+
+        isInitialized = true
+
+        if (isEditMode) {
+            loadGymProfile()
+        } else {
+            loadDraft()
+        }
     }
 
     private fun loadDraft() {
@@ -85,24 +98,122 @@ class OnboardingViewModel : ViewModel() {
     }
 
     fun updateProgram(program: ProgramDto) {
+        println("updateProgram")
         val newState = _uiState.updateAndGet { state ->
             val updatedPrograms = state.programs.map {
                 if (it.id != null && it.id == program.id) program
                 else if (it.id == null && it.name == program.name) program
                 else it
             }
+            println("updatedPrograms- $updatedPrograms")
             state.copy(programs = updatedPrograms)
         }
         saveAsDraft(newState)
     }
 
     fun removeProgram(program: ProgramDto) {
-        val newState = _uiState.updateAndGet { it.copy(programs = it.programs - program) }
-        saveAsDraft(newState)
+        // Remove immediately from UI
+        _uiState.update { state ->
+            state.copy(
+                programs = state.programs.filter {
+                    it.id != program.id
+                }
+            )
+        }
+
+        // If this program already exists in Supabase,
+        // delete it from the database as well.
+        val programId = program.id ?: return
+
+        viewModelScope.launch {
+            try {
+                repository.deleteProgram(programId)
+            } catch (e: Exception) {
+                println("Failed to delete program: ${e.message}")
+            }
+        }
     }
 
     fun saveAsDraft(state: OnboardingUiState = _uiState.value) {
         draftManager.saveDraft(state)
+    }
+
+    fun updateProfile() {
+        val state = _uiState.value
+
+        if (state.gymName.isBlank() || state.email.isBlank()) {
+            _uiState.update {
+                it.copy(
+                    errorMessage = "Gym Name and Email are required"
+                )
+            }
+            return
+        }
+
+        val gymId = SessionManager.gymId
+
+        if (gymId.isNullOrBlank()) {
+            _uiState.update {
+                it.copy(
+                    errorMessage = "Gym session not found"
+                )
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isLoading = true,
+                    errorMessage = null
+                )
+            }
+
+            try {
+                val gymDto = GymDto(
+                    id = gymId,
+                    name = state.gymName,
+                    branch = state.branch,
+                    email = state.email,
+                    phone = state.phone
+                )
+
+                // 1. Update gym profile
+                repository.updateGym(gymDto)
+
+                // 2. Synchronize programs
+                val programsWithGymId = state.programs.map {
+                    it.copy(gym_id = gymId)
+                }
+
+                if (programsWithGymId.isNotEmpty()) {
+                    repository.upsertPrograms(programsWithGymId)
+                }
+
+                // 3. Success
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = null
+                    )
+                }
+
+                _events.emit(
+                    OnboardingEvent.ProfileUpdateSuccess
+                )
+                resetInitialization()
+            } catch (e: Exception) {
+                println("Profile update failed: ${e.message}")
+                e.printStackTrace()
+
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = e.message ?: "Profile update failed"
+                    )
+                }
+            }
+        }
     }
 
     fun completeSetup() {
@@ -154,6 +265,66 @@ class OnboardingViewModel : ViewModel() {
     fun clearPassword() {
         _uiState.update {
             it.copy(password = "")
+        }
+    }
+
+    private fun resetInitialization() {
+        isInitialized = false
+    }
+
+    private fun loadGymProfile() {
+        val gymId = SessionManager.gymId
+        println("gymid- $gymId")
+        if (gymId.isNullOrBlank()) {
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    errorMessage = "Gym session not found"
+                )
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isLoading = true,
+                    errorMessage = null
+                )
+            }
+
+            try {
+                println("inside try")
+                val gym = repository.getGymDashboard(gymId)
+                    ?: throw Exception("Gym profile not found")
+
+                val programs = repository.getPrograms(gymId)
+
+                originalPrograms = programs
+                println("programs- $programs")
+                _uiState.update { current ->
+                    println("uiState.update")
+                    current.copy(
+                        gymName = gym.name,
+                        branch = gym.branch,
+                        email = gym.email,
+                        phone = gym.phone,
+                        programs = programs,
+                        isLoading = false,
+                        errorMessage = null
+                    )
+                }
+
+            } catch (e: Exception) {
+                e.printStackTrace()
+
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = e.message ?: "Failed to load gym profile"
+                    )
+                }
+            }
         }
     }
 }

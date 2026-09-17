@@ -77,4 +77,58 @@ class GymRepository {
             }
             .decodeSingleOrNull()
     }
+
+    suspend fun updateGym(gym: GymDto): GymDto {
+        requireNotNull(gym.id) {
+            "Gym ID is required to update gym profile"
+        }
+
+        return supabase
+            .from("gyms")
+            .update(
+                GymInsertDto(
+                    name = gym.name,
+                    branch = gym.branch,
+                    email = gym.email,
+                    phone = gym.phone
+                )
+            ) {
+                filter {
+                    eq("id", gym.id)
+                }
+                select()
+            }
+            .decodeSingle()
+    }
+
+    suspend fun upsertPrograms(programs: List<ProgramDto>) {
+        val upsertPrograms = programs.map {
+            ProgramDto(
+                id = it.id,
+                gym_id = requireNotNull(it.gym_id),
+                name = it.name,
+                description = it.description,
+                monthly_rate = it.monthly_rate,
+                quarterly_rate = it.quarterly_rate,
+                bi_annual_rate = it.bi_annual_rate,
+                annual_rate = it.annual_rate
+            )
+        }
+
+        supabase
+            .from("programs")
+            .upsert(
+                upsertPrograms
+            )
+    }
+
+    suspend fun deleteProgram(programId: String) {
+        supabase
+            .from("programs")
+            .delete {
+                filter {
+                    eq("id", programId)
+                }
+            }
+    }
 }

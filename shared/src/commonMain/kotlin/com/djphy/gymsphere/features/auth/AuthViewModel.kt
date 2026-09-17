@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.djphy.gymsphere.AuthUiState
 import com.djphy.gymsphere.core.network.AuthRepository
+import com.djphy.gymsphere.core.session.SessionManager
+import com.djphy.gymsphere.features.onboarding.data.repository.GymRepository
 import io.github.jan.supabase.auth.status.SessionStatus
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,11 +21,14 @@ import kotlinx.coroutines.launch
 class AuthViewModel : ViewModel() {
 
     private val authRepository = AuthRepository()
+    private val gymRepository = GymRepository()
+
     private val _uiState = MutableStateFlow<AuthUiState>(
         AuthUiState.Loading
     )
 
     val uiState: StateFlow<AuthUiState> = _uiState.asStateFlow()
+
     private var hasResolvedInitialAuth = false
 
     init {
@@ -33,10 +38,11 @@ class AuthViewModel : ViewModel() {
     private fun observeAuthState() {
         viewModelScope.launch {
             delay(1500)
+
             authRepository.sessionStatus.collect { status ->
                 when (status) {
+
                     is SessionStatus.Initializing -> {
-                        // Only show splash during the very first initialization.
                         if (!hasResolvedInitialAuth) {
                             _uiState.value = AuthUiState.Loading
                         }
@@ -44,26 +50,56 @@ class AuthViewModel : ViewModel() {
 
                     is SessionStatus.Authenticated -> {
                         hasResolvedInitialAuth = true
-                        _uiState.value = AuthUiState.Authenticated
+
+                        try {
+                            restoreGymSession()
+
+                            _uiState.value =
+                                AuthUiState.Authenticated
+
+                        } catch (e: Exception) {
+                            e.printStackTrace()
+
+                            _uiState.value =
+                                AuthUiState.Error(
+                                    e.message ?: "Failed to load gym profile"
+                                )
+                        }
                     }
 
                     is SessionStatus.NotAuthenticated -> {
                         hasResolvedInitialAuth = true
-                        _uiState.value = AuthUiState.NotAuthenticated
+
+                        SessionManager.gymId = null
+
+                        _uiState.value =
+                            AuthUiState.NotAuthenticated
                     }
 
                     is SessionStatus.RefreshFailure -> {
-                        // Depending on your desired UX,
-                        // you can keep the user authenticated if
-                        // an existing session couldn't be refreshed.
                         if (!hasResolvedInitialAuth) {
-                            _uiState.value = AuthUiState.Error(
-                                status.toString()
-                            )
+                            _uiState.value =
+                                AuthUiState.Error(
+                                    status.toString()
+                                )
                         }
                     }
                 }
             }
         }
+    }
+
+    private suspend fun restoreGymSession() {
+        if (!SessionManager.gymId.isNullOrBlank()) {
+            return
+        }
+
+        val email = authRepository.getCurrentUser()?.email
+            ?: throw Exception("Authenticated user email not found")
+
+        val gym = gymRepository.findGymByEmail(email)
+            ?: throw Exception("Gym profile not found")
+
+        SessionManager.gymId = gym.id
     }
 }

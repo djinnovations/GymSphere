@@ -74,7 +74,6 @@ private fun AuthenticatedApp() {
     var currentScreen by remember {
         mutableStateOf<Screen>(Screen.Dashboard)
     }
-
     val onboardingViewModel: OnboardingViewModel = viewModel()
 
     BackHandler(
@@ -111,6 +110,9 @@ private fun AuthenticatedApp() {
             },
             onNavigateToMembers = {
                 currentScreen = Screen.Members
+            },
+            onNavigateToGymProfile = {
+                currentScreen = Screen.Onboarding
             }
         )
 
@@ -160,6 +162,7 @@ private fun AuthenticatedApp() {
         )
 
         is Screen.Onboarding -> GymRegistrationScreen(
+            isEditMode = true,
             viewModel = onboardingViewModel,
             onAddProgramClick = {
                 currentScreen = Screen.AddProgram()
@@ -179,12 +182,12 @@ private fun AuthenticatedApp() {
                 currentScreen = Screen.Onboarding
             },
             onSave = { program ->
+                println("onSave")
                 if (screen.program != null) {
                     onboardingViewModel.updateProgram(program)
                 } else {
                     onboardingViewModel.addProgram(program)
                 }
-
                 currentScreen = Screen.Onboarding
             }
         )
