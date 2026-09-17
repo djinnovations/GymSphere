@@ -1,0 +1,21 @@
+build/
+.gradle/
+.idea/
+*.iml
+
+node_modules/
+*.log
+
+# Generated Android files
+app/build/
+app/.cxx/
+
+# Large/generated assets
+*.png
+*.jpg
+*.mp4
+*.zip
+
+# Test/generated data
+**/generated/
+**/mockData/
