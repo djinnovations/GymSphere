@@ -53,3 +53,11 @@ android {
         compose = true
     }
 }
+
+// Fix for "Unable to load class ...KotlinToolchainsV1Adapter" (AGP 9 + Kotlin 2.4)
+val kotlinVersion = libs.versions.kotlin.asProvider().get()
+configurations.matching { it.name == "kotlinBuildToolsApiClasspath" }.configureEach {
+    dependencies.add(
+        project.dependencies.create("org.jetbrains.kotlin:kotlin-build-tools-compat:$kotlinVersion")
+    )
+}

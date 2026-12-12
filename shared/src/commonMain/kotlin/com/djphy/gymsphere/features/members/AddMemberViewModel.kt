@@ -9,6 +9,7 @@ import com.djphy.gymsphere.features.members.data.repository.MemberRepository
 import com.djphy.gymsphere.features.onboarding.data.model.ProgramDto
 import com.djphy.gymsphere.features.onboarding.data.repository.GymRepository
 import com.djphy.gymsphere.features.payments.data.repo.PaymentRepository
+import com.djphy.gymsphere.util.toUserMessage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -261,7 +262,8 @@ class AddMemberViewModel : ViewModel() {
                 resetFields()
                 onSuccess()
             } catch (e: Exception) {
-                _uiState.update { it.copy(isLoading = false, errorMessage = e.message ?: "Failed to register member") }
+                e.printStackTrace()
+                _uiState.update { it.copy(isLoading = false, errorMessage = e.toUserMessage("Failed to register member")) }
             }
         }
     }
