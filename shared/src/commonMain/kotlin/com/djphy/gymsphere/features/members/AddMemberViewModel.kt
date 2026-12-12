@@ -2,13 +2,16 @@ package com.djphy.gymsphere.features.members
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.djphy.gymsphere.core.network.supabase
 import com.djphy.gymsphere.core.session.SessionManager
 import com.djphy.gymsphere.features.members.data.model.MemberDto
 import com.djphy.gymsphere.features.members.data.model.MemberInsertDto
 import com.djphy.gymsphere.features.members.data.repository.MemberRepository
 import com.djphy.gymsphere.features.onboarding.data.model.ProgramDto
 import com.djphy.gymsphere.features.onboarding.data.repository.GymRepository
-import com.djphy.gymsphere.features.payments.data.repo.PaymentRepository
+import com.djphy.gymsphere.features.payments.data.repo.MembershipPaymentRepository
+import com.djphy.gymsphere.features.payments.data.repo.PaymentType
+import com.djphy.gymsphere.features.payments.data.repo.SupabaseMembershipPaymentRepository
 import com.djphy.gymsphere.util.toUserMessage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,14 +63,16 @@ data class AddMemberUiState(
     val calculatedCost: Double = 0.0,
     val isLoading: Boolean = false,
     val isSuccess: Boolean = false,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    // Set after the member row is saved, so a retry only re-tries the payment
+    val savedMemberId: String? = null
 )
 
 class AddMemberViewModel : ViewModel() {
     private val _uiState = MutableStateFlow(AddMemberUiState())
     val uiState: StateFlow<AddMemberUiState> = _uiState.asStateFlow()
     private val repository = MemberRepository()
-    private val paymentRepository = PaymentRepository()
+    private val paymentRepository: MembershipPaymentRepository = SupabaseMembershipPaymentRepository(supabase)
     private val gymRepository = GymRepository()
 
     init {
@@ -212,12 +217,7 @@ class AddMemberViewModel : ViewModel() {
         val selectedProgram = _uiState.value.selectedProgram ?: return
         val selectedPlan = _uiState.value.selectedPlan
         
-        val total = when (selectedPlan) {
-            SubscriptionPlan.MONTHLY -> selectedProgram.monthly_rate
-            SubscriptionPlan.THREE_MONTHS -> selectedProgram.quarterly_rate ?: (selectedProgram.monthly_rate * 3 * 0.95)
-            SubscriptionPlan.SIX_MONTHS -> selectedProgram.bi_annual_rate ?: (selectedProgram.monthly_rate * 6 * 0.90)
-            SubscriptionPlan.ANNUAL -> selectedProgram.annual_rate ?: (selectedProgram.monthly_rate * 12 * 0.80)
-        }
+        val total = selectedProgram.priceFor(selectedPlan)
 
         _uiState.update { it.copy(calculatedCost = total) }
     }
@@ -232,30 +232,18 @@ class AddMemberViewModel : ViewModel() {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             try {
-                val memberDto = MemberInsertDto(
-                    gym_id = SessionManager.gymId!!,
-                    name = state.name,
-                    email = state.email,
-                    phone = state.phone,
-                    age = state.age.toIntOrNull() ?: 0,
-                    notes = state.notes,
-                    blood_group = state.bloodGroup,
-                    goal = state.goal,
-                    preferred_time = state.preferredTime.name,
-                    weight = state.weight.toDoubleOrNull() ?: 0.0,
-                    height = state.height.toDoubleOrNull() ?: 0.0,
-                    body_fat_percentage = state.bodyFat.toDoubleOrNull(),
-                    plan_type = state.selectedPlan.label,
-                    training_type = state.selectedProgram?.name ?: "Basic"
-                )
-                // 1. Create member
-                val member = repository.addMember(memberDto)
+                // 1. Create member (skipped on retry if it was already saved)
+                val memberId = state.savedMemberId ?: createMember(state)
+                _uiState.update { it.copy(savedMemberId = memberId) }
 
-                // 2. Create payment
-                paymentRepository.addPayment(
-                    memberId = member.id!!,
+                // 2. Save payment + set expiry date (one Supabase function)
+                paymentRepository.recordPayment(
+                    memberId = memberId,
                     amount = state.calculatedCost,
-                    paymentType = "registration"
+                    months = state.selectedPlan.months,
+                    paymentType = PaymentType.REGISTRATION,
+                    planType = state.selectedPlan.label,
+                    trainingType = state.selectedProgram?.name
                 )
 
                 _uiState.update { it.copy(isLoading = false, isSuccess = true) }
@@ -263,12 +251,39 @@ class AddMemberViewModel : ViewModel() {
                 onSuccess()
             } catch (e: Exception) {
                 e.printStackTrace()
-                _uiState.update { it.copy(isLoading = false, errorMessage = e.toUserMessage("Failed to register member")) }
+                val message = if (_uiState.value.savedMemberId != null) {
+                    "Member saved, but payment failed. Tap Register Member again to retry."
+                } else {
+                    e.toUserMessage("Failed to register member")
+                }
+                _uiState.update { it.copy(isLoading = false, errorMessage = message) }
             }
         }
     }
 
+    private suspend fun createMember(state: AddMemberUiState): String {
+        val memberDto = MemberInsertDto(
+            gym_id = SessionManager.gymId!!,
+            name = state.name,
+            email = state.email,
+            phone = state.phone,
+            age = state.age.toIntOrNull() ?: 0,
+            notes = state.notes,
+            blood_group = state.bloodGroup,
+            goal = state.goal,
+            preferred_time = state.preferredTime.name,
+            weight = state.weight.toDoubleOrNull() ?: 0.0,
+            height = state.height.toDoubleOrNull() ?: 0.0,
+            body_fat_percentage = state.bodyFat.toDoubleOrNull(),
+            plan_type = state.selectedPlan.label,
+            training_type = state.selectedProgram?.name ?: "Basic"
+        )
+        return repository.addMember(memberDto).id!!
+    }
+
+    /** Clears the form but keeps the loaded programs for the next member. */
     private fun resetFields() {
-        _uiState.value = AddMemberUiState()
+        _uiState.update { AddMemberUiState(programs = it.programs, selectedProgram = it.programs.firstOrNull()) }
+        calculateCost()
     }
 }

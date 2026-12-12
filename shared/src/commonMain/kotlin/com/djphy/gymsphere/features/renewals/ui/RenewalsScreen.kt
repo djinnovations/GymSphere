@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.djphy.gymsphere.features.dashboard.ui.DashboardBottomNavigation
+import com.djphy.gymsphere.features.renewals.ui.components.RenewSheet
 import com.djphy.gymsphere.features.renewals.ui.components.RenewalListItem
 import com.djphy.gymsphere.features.renewals.ui.components.rememberReminderActions
 
@@ -114,7 +115,8 @@ fun RenewalsScreen(
                         RenewalListItem(
                             member = member,
                             onCall = { reminderActions.call(member) },
-                            onEmail = { reminderActions.email(member) }
+                            onEmail = { reminderActions.email(member) },
+                            onRenew = { viewModel.onRenewClick(member) }
                         )
                         HorizontalDivider(
                             modifier = Modifier.padding(top = 12.dp),
@@ -125,6 +127,17 @@ fun RenewalsScreen(
             }
             item { Spacer(modifier = Modifier.height(16.dp)) }
         }
+    }
+
+    // Renew form (shown when the owner taps Renew on a member)
+    uiState.renewalForm?.let { form ->
+        RenewSheet(
+            form = form,
+            onPlanSelected = viewModel::onRenewPlanSelected,
+            onProgramSelected = viewModel::onRenewProgramSelected,
+            onConfirm = viewModel::onConfirmRenew,
+            onDismiss = viewModel::onRenewDismiss
+        )
     }
 }
 

@@ -3,6 +3,7 @@ package com.djphy.gymsphere.features.renewals.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,6 +13,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -26,12 +28,16 @@ import androidx.compose.ui.unit.dp
 import com.djphy.gymsphere.core.designsystem.ExpiredRed
 import com.djphy.gymsphere.features.renewals.RenewalMember
 
-/** One member row with Call and Email buttons. Used on Dashboard and Renewals. */
+/**
+ * One member row with Call and Email buttons, plus an optional Renew button.
+ * Dashboard passes no onRenew (just call/email); Renewals screen passes it.
+ */
 @Composable
 fun RenewalListItem(
     member: RenewalMember,
     onCall: () -> Unit,
-    onEmail: () -> Unit
+    onEmail: () -> Unit,
+    onRenew: (() -> Unit)? = null
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -68,6 +74,14 @@ fun RenewalListItem(
                 contentDescription = "Email ${member.name}",
                 tint = if (member.email != null) MaterialTheme.colorScheme.primary else Color.LightGray
             )
+        }
+        if (onRenew != null) {
+            FilledTonalButton(
+                onClick = onRenew,
+                contentPadding = PaddingValues(horizontal = 12.dp)
+            ) {
+                Text("Renew", fontWeight = FontWeight.Bold)
+            }
         }
     }
 }

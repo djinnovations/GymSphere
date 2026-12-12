@@ -10,6 +10,8 @@ class RenewalMapper {
         phone = dto.phone?.takeIf { it.isNotBlank() },
         email = dto.email?.takeIf { it.isNotBlank() },
         gymName = dto.gymName ?: "your gym",
+        planType = dto.planType,
+        trainingType = dto.trainingType,
         daysLeft = dto.daysLeft,
         expiryText = expiryText(dto.daysLeft)
     )

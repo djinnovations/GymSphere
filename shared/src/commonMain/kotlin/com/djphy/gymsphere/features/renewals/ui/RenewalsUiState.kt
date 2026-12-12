@@ -1,9 +1,26 @@
 package com.djphy.gymsphere.features.renewals.ui
 
+import com.djphy.gymsphere.features.members.SubscriptionPlan
+import com.djphy.gymsphere.features.members.priceFor
+import com.djphy.gymsphere.features.onboarding.data.model.ProgramDto
 import com.djphy.gymsphere.features.renewals.RenewalMember
 
 enum class RenewalTab {
     ExpiringSoon, Expired
+}
+
+/** State of the "Renew" bottom sheet while it is open. */
+data class RenewalForm(
+    val member: RenewalMember,
+    val plan: SubscriptionPlan,
+    val programs: List<ProgramDto> = emptyList(),
+    val program: ProgramDto? = null,
+    val isLoadingPrograms: Boolean = true,
+    val isSaving: Boolean = false,
+    val errorMessage: String? = null
+) {
+    val amount: Double get() = program?.priceFor(plan) ?: 0.0
+    val canConfirm: Boolean get() = program != null && !isSaving
 }
 
 data class RenewalsUiState(
@@ -11,7 +28,8 @@ data class RenewalsUiState(
     val expired: List<RenewalMember> = emptyList(),      // most recently expired first
     val selectedTab: RenewalTab = RenewalTab.ExpiringSoon,
     val isLoading: Boolean = false,
-    val userMessage: String? = null
+    val userMessage: String? = null,
+    val renewalForm: RenewalForm? = null                 // null = sheet closed
 ) {
     /** For the dashboard card: expiring in the next 3 days. */
     val urgent: List<RenewalMember> get() = expiringSoon.filter { it.daysLeft <= URGENT_DAYS }

@@ -122,7 +122,7 @@ fun DashboardScreen(
             }
             item {
                 EarningsCard(
-                    title = "Monthly Earnings (Nov)",
+                    title = if (uiState.monthLabel.isBlank()) "Monthly Earnings" else "Monthly Earnings (${uiState.monthLabel})",
                     amount = formatIndianCurrency(uiState.monthlyEarnings),
                     subtitle = uiState.monthlyGrowth,
                     icon = Icons.Default.ArrowUpward,
@@ -438,7 +438,7 @@ fun DashboardBottomNavigation(
             onClick = onMembersClick
         )
         NavigationBarItem(
-            icon = { 
+            icon = {
                 Box(
                     modifier = Modifier
                         .size(44.dp)
