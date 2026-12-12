@@ -11,12 +11,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -24,7 +27,10 @@ import com.djphy.gymsphere.core.designsystem.*
 import com.djphy.gymsphere.features.dashboard.ui.DashboardBottomNavigation
 import com.djphy.gymsphere.features.members.MemberFilter
 import com.djphy.gymsphere.features.members.MembersViewModel
-import com.djphy.gymsphere.features.members.data.model.MemberDto
+import com.djphy.gymsphere.features.members.MembershipStatus
+import com.djphy.gymsphere.features.members.data.model.MemberOverviewDto
+import com.djphy.gymsphere.features.members.expiryText
+import com.djphy.gymsphere.features.members.status
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -33,9 +39,13 @@ fun MembersScreen(
     onNavigateToDashboard: () -> Unit = {},
     onNavigateToAttendance: () -> Unit = {},
     onNavigateToReports: () -> Unit = {},
+    onNavigateToRenewals: () -> Unit = {},
     onAddMemberClick: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    // Fresh list every time the tab opens (picks up new members and renewals)
+    LaunchedEffect(Unit) { viewModel.loadMembers() }
 
     Scaffold(
         topBar = {
@@ -63,6 +73,7 @@ fun MembersScreen(
                 onHomeClick = onNavigateToDashboard,
                 onQRScanClick = onNavigateToAttendance,
                 onReportsClick = onNavigateToReports,
+                onRenewalsClick = onNavigateToRenewals,
                 onMembersClick = {}
             )
         },
@@ -88,28 +99,54 @@ fun MembersScreen(
                 query = uiState.searchQuery,
                 onQueryChange = viewModel::onSearchQueryChange
             )
-            
+
             Spacer(modifier = Modifier.height(16.dp))
-            
+
             FilterRow(
                 selectedFilter = uiState.selectedFilter,
                 onFilterSelected = viewModel::onFilterSelected,
                 counts = Triple(uiState.totalCount, uiState.activeCount, uiState.atRiskCount)
             )
-            
+
             Spacer(modifier = Modifier.height(16.dp))
-            
-            if (uiState.isLoading) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
+
+            when {
+                uiState.isLoading -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
                 }
-            } else {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(bottom = 80.dp)
-                ) {
-                    items(uiState.filteredMembers) { member ->
-                        MemberCard(member)
+                uiState.errorMessage != null && uiState.members.isEmpty() -> {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(uiState.errorMessage!!, color = Color.Gray, textAlign = TextAlign.Center)
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Button(onClick = viewModel::loadMembers) { Text("Retry") }
+                    }
+                }
+                uiState.filteredMembers.isEmpty() -> {
+                    Text(
+                        text = when {
+                            uiState.searchQuery.isNotBlank() -> "No members match \"${uiState.searchQuery}\""
+                            uiState.selectedFilter == MemberFilter.AtRisk -> "No at-risk members right now 🎉"
+                            uiState.selectedFilter == MemberFilter.Active -> "No active members"
+                            else -> "No members yet. Tap + to add your first member."
+                        },
+                        color = Color.Gray,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(32.dp)
+                    )
+                }
+                else -> {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(bottom = 80.dp)
+                    ) {
+                        items(uiState.filteredMembers, key = { it.id }) { member ->
+                            MemberCard(member)
+                        }
                     }
                 }
             }
@@ -123,9 +160,15 @@ fun SearchBar(query: String, onQueryChange: (String) -> Unit) {
         value = query,
         onValueChange = onQueryChange,
         modifier = Modifier.fillMaxWidth(),
-        placeholder = { Text("Search members by name, ID, or ph...", color = Color.Gray) },
+        placeholder = { Text("Search by name or phone", color = Color.Gray) },
         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = Color.Gray) },
-        trailingIcon = { Icon(Icons.Default.FilterList, contentDescription = null, tint = Color.Gray) },
+        trailingIcon = if (query.isNotEmpty()) {
+            {
+                IconButton(onClick = { onQueryChange("") }) {
+                    Icon(Icons.Default.Close, contentDescription = "Clear search", tint = Color.Gray)
+                }
+            }
+        } else null,
         shape = RoundedCornerShape(12.dp),
         colors = OutlinedTextFieldDefaults.colors(
             unfocusedContainerColor = Color.White,
@@ -182,80 +225,118 @@ fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: 
     }
 }
 
+private val GreenText = Color(0xFF2E7D32)
+private val AmberText = Color(0xFFE65100)
+private val RedText = Color(0xFFD32F2F)
+
 @Composable
-fun MemberCard(member: MemberDto) {
+fun MemberCard(member: MemberOverviewDto) {
     GymSphereCard(modifier = Modifier.fillMaxWidth(), containerColor = Color.White) {
         Column(modifier = Modifier.padding(16.dp)) {
+            // Name, phone, status badge
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(Color.LightGray),
+                        .background(Color(0xFFE8EAF6)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(member.name.take(1), fontWeight = FontWeight.Bold)
+                    Text(initialsOf(member.name), fontWeight = FontWeight.Bold, color = Color(0xFF3F51B5))
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(member.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("#IP-${member.phone.takeLast(4)}", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                    Text(
+                        member.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Phone, contentDescription = null, modifier = Modifier.size(12.dp), tint = Color.Gray)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            member.phone?.takeIf { it.isNotBlank() } ?: "No phone",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.Gray
+                        )
+                    }
                 }
+                Spacer(modifier = Modifier.width(8.dp))
                 StatusBadge(member.status)
             }
-            
+
             Spacer(modifier = Modifier.height(16.dp))
-            
+
+            // Plan + expiry
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val plan = member.planType
                 Surface(
                     shape = RoundedCornerShape(4.dp),
-                    color = Color(0xFFE8EAF6)
+                    color = if (plan != null) Color(0xFFE8EAF6) else Color(0xFFF1F3F4)
                 ) {
                     Text(
-                        member.plan_type,
+                        plan ?: "No plan",
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF3F51B5),
+                        color = if (plan != null) Color(0xFF3F51B5) else Color.Gray,
                         fontWeight = FontWeight.Bold
                     )
                 }
-                
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        if (member.status == "active") Icons.Default.Schedule else Icons.Default.Warning,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp),
-                        tint = if (member.status == "active") Color.Gray else Color.Red
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        if (member.status == "active") "Last visit: Today, 8:45 AM" else "Last visit: 14 days ago",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (member.status == "active") Color.Gray else Color.Red
-                    )
-                }
+                Text(
+                    member.expiryText,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = when (member.status) {
+                        MembershipStatus.ACTIVE -> Color.Gray
+                        MembershipStatus.EXPIRING -> AmberText
+                        MembershipStatus.EXPIRED -> RedText
+                        MembershipStatus.NO_PLAN -> Color.Gray
+                    }
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Last visit (red when 14+ days or never)
+            val visitWarning = member.daysSinceVisit == null || member.daysSinceVisit >= 14
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    if (visitWarning) Icons.Default.Warning else Icons.Default.Schedule,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                    tint = if (visitWarning) RedText else Color.Gray
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    "Last visit: ${member.lastVisitText}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (visitWarning) RedText else Color.Gray
+                )
             }
         }
     }
 }
 
 @Composable
-fun StatusBadge(status: String) {
+fun StatusBadge(status: MembershipStatus) {
     val (color, bgColor) = when (status) {
-        "active" -> Color(0xFF2E7D32) to Color(0xFFE8F5E9)
-        "expired" -> Color(0xFFD32F2F) to Color(0xFFFFEBEE)
-        else -> Color(0xFFFFA000) to Color(0xFFFFF3E0)
+        MembershipStatus.ACTIVE -> GreenText to Color(0xFFE8F5E9)
+        MembershipStatus.EXPIRING -> AmberText to Color(0xFFFFF3E0)
+        MembershipStatus.EXPIRED -> RedText to Color(0xFFFFEBEE)
+        MembershipStatus.NO_PLAN -> Color.DarkGray to Color(0xFFF1F3F4)
     }
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = bgColor
     ) {
         Text(
-            status.replaceFirstChar { it.uppercase() },
+            status.label,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
             style = MaterialTheme.typography.labelSmall,
             color = color,
@@ -263,3 +344,11 @@ fun StatusBadge(status: String) {
         )
     }
 }
+
+/** "Ravi Kumar" -> "RK", "darshan" -> "D" */
+private fun initialsOf(name: String): String =
+    name.split(" ")
+        .filter { it.isNotBlank() }
+        .take(2)
+        .joinToString("") { it.first().uppercase() }
+        .ifEmpty { "?" }

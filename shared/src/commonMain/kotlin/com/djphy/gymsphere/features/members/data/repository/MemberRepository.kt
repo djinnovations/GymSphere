@@ -4,7 +4,9 @@ import com.djphy.gymsphere.core.network.supabase
 import com.djphy.gymsphere.core.session.SessionManager
 import com.djphy.gymsphere.features.members.data.model.MemberDto
 import com.djphy.gymsphere.features.members.data.model.MemberInsertDto
+import com.djphy.gymsphere.features.members.data.model.MemberOverviewDto
 import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.query.Order
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -32,6 +34,15 @@ class MemberRepository {
                 }
             }.decodeList<MemberDto>()
         }
+    }
+
+    /** Members screen list: real status, days left and last visit (from the member_overview view). */
+    suspend fun getMemberOverview(): List<MemberOverviewDto> {
+        val gymId = SessionManager.gymId ?: return emptyList()
+        return supabase.from("member_overview").select {
+            filter { eq("gym_id", gymId) }
+            order("name", Order.ASCENDING)
+        }.decodeList<MemberOverviewDto>()
     }
 
     suspend fun addMember(member: MemberInsertDto): MemberDto {
