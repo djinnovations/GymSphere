@@ -3,6 +3,7 @@ package com.djphy.gymsphere.features.reports.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
@@ -11,23 +12,92 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.djphy.gymsphere.core.designsystem.*
 import com.djphy.gymsphere.features.dashboard.ui.DashboardBottomNavigation
+import com.djphy.gymsphere.features.dashboard.ui.formatIndianCurrency
+import com.djphy.gymsphere.features.reports.ReportsViewModel
+import com.djphy.gymsphere.features.reports.data.GrowthPoint
+import com.djphy.gymsphere.features.reports.data.GymReport
+import com.djphy.gymsphere.features.reports.data.PlanSplit
+import com.djphy.gymsphere.features.reports.data.RecentPayment
+import com.djphy.gymsphere.features.reports.data.ReportPeriod
+import com.djphy.gymsphere.features.reports.export.rememberCsvSharer
+import kotlin.math.round
+
+private val BrandBlue = Color(0xFF0052CC)
+private val UpGreen = Color(0xFF4CAF50)
+private val DownRed = Color(0xFFD32F2F)
+
+/** Colours for the Earnings Split donut – one per plan, in order. */
+private val SplitColors = listOf(
+    Color(0xFF0052CC), // blue
+    Color(0xFF2E7D32), // green
+    Color(0xFFF57C00), // orange
+    Color(0xFF7B1FA2), // purple
+    Color(0xFF00838F), // teal
+    Color(0xFF9E9E9E)  // grey
+)
+
+private const val RECENT_PREVIEW_COUNT = 5
 
 @Composable
 fun ReportsScreen(
+    viewModel: ReportsViewModel = viewModel(factory = ReportsViewModel.Factory),
     onNavigateToDashboard: () -> Unit = {},
     onNavigateToMembers: () -> Unit = {},
     onNavigateToAttendance: () -> Unit = {},
     onNavigateToRenewals: () -> Unit = {}
 ) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val csvSharer = rememberCsvSharer()
+
+    // Fresh data every time the tab opens
+    LaunchedEffect(Unit) { viewModel.load() }
+
+    // CSV ready -> open the share sheet
+    LaunchedEffect(uiState.pendingExport) {
+        val export = uiState.pendingExport ?: return@LaunchedEffect
+        try {
+            csvSharer.share(export.fileName, export.content)
+        } catch (e: Exception) {
+            println("CSV share error: ${e.message}")
+            viewModel.showMessage("Couldn't open the share menu")
+        }
+        viewModel.onExportHandled()
+    }
+
+    LaunchedEffect(uiState.userMessage) {
+        uiState.userMessage?.let {
+            snackbarHostState.showSnackbar(it)
+            viewModel.onMessageShown()
+        }
+    }
+
     Scaffold(
         bottomBar = {
             DashboardBottomNavigation(
@@ -39,6 +109,7 @@ fun ReportsScreen(
                 onReportsClick = {}
             )
         },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         containerColor = Background
     ) { padding ->
         LazyColumn(
@@ -53,43 +124,71 @@ fun ReportsScreen(
                 ReportsHeader()
             }
             item {
-                ReportsActions()
-            }
-            item {
-                SummaryCard(
-                    title = "Total Collections",
-                    amount = "₹42,500",
-                    change = "+12.5% vs last month",
-                    icon = Icons.Default.AccountBalanceWallet,
-                    iconBackgroundColor = Color(0xFFE8F5E9),
-                    iconColor = Color(0xFF4CAF50)
+                PeriodSelector(
+                    selected = uiState.period,
+                    onSelected = viewModel::onPeriodSelected
                 )
-            }
-            item {
-                SummaryCard(
-                    title = "Active Members",
-                    amount = "1,248",
-                    change = "+45 new this period",
-                    icon = Icons.Default.Groups,
-                    iconBackgroundColor = Color(0xFFE3F2FD),
-                    iconColor = Color(0xFF2196F3)
+                Spacer(modifier = Modifier.height(12.dp))
+                ExportButton(
+                    isExporting = uiState.isExporting,
+                    onClick = viewModel::onExportClick
                 )
+                // Thin bar while switching period (old numbers stay visible)
+                if (uiState.isLoading && uiState.report != null) {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                    )
+                }
             }
-            item {
-                PendingRenewalsCard()
+
+            val report = uiState.report
+            when {
+                report == null && uiState.errorMessage != null -> item {
+                    ErrorState(message = uiState.errorMessage!!, onRetry = viewModel::load)
+                }
+
+                report == null -> item {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(48.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator()
+                    }
+                }
+
+                else -> {
+                    if (uiState.errorMessage != null) {
+                        item {
+                            Text(
+                                uiState.errorMessage!!,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = DownRed
+                            )
+                        }
+                    }
+                    item { CollectionsCard(report) }
+                    item { ActiveMembersCard(report) }
+                    item {
+                        PendingRenewalsCard(
+                            count = uiState.pendingRenewals,
+                            onClick = onNavigateToRenewals
+                        )
+                    }
+                    item { MembershipGrowthSection(report.growth) }
+                    item { EarningsSplitSection(report.split) }
+                    item {
+                        RecentCollectionsSection(
+                            payments = report.recentPayments,
+                            showAll = uiState.showAllPayments,
+                            onToggleShowAll = viewModel::onToggleShowAllPayments
+                        )
+                    }
+                }
             }
-            item {
-                MembershipGrowthSection()
-            }
-            item {
-                EarningsSplitSection()
-            }
-            item {
-                RecentCollectionsSection()
-            }
-            item {
-                Spacer(modifier = Modifier.height(16.dp))
-            }
+
+            item { Spacer(modifier = Modifier.height(16.dp)) }
         }
     }
 }
@@ -110,36 +209,137 @@ fun ReportsHeader() {
     }
 }
 
+// ------------------------------------------------------------ period picker
+
+/** Field that opens a bottom sheet with the period options. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReportsActions() {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        OutlinedCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(8.dp),
-            border = BorderStroke(1.dp, Color.LightGray),
-            colors = CardDefaults.outlinedCardColors(containerColor = Color.White)
+fun PeriodSelector(
+    selected: ReportPeriod,
+    onSelected: (ReportPeriod) -> Unit
+) {
+    var showSheet by remember { mutableStateOf(false) }
+
+    OutlinedCard(
+        onClick = { showSheet = true },
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, Color.LightGray),
+        colors = CardDefaults.outlinedCardColors(containerColor = Color.White)
+    ) {
+        Row(
+            modifier = Modifier
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-                    .fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Last 30 Days", style = MaterialTheme.typography.bodyMedium)
-                Icon(Icons.Default.DateRange, contentDescription = null, tint = Color.Gray)
-            }
-        }
-        GymSphereButton(
-            onClick = {},
-            modifier = Modifier.fillMaxWidth(),
-            containerColor = Color(0xFF0052CC) // Blue color from screenshot
-        ) {
-            Icon(Icons.Default.FileDownload, contentDescription = null)
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("Export to Excel")
+            Text(selected.label, style = MaterialTheme.typography.bodyMedium)
+            Icon(Icons.Default.DateRange, contentDescription = "Change period", tint = Color.Gray)
         }
     }
+
+    if (showSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = Color.White
+        ) {
+            Column(modifier = Modifier.padding(bottom = 24.dp)) {
+                Text(
+                    "Select period",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
+                )
+                ReportPeriod.entries.forEach { period ->
+                    val isSelected = period == selected
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                showSheet = false
+                                onSelected(period)
+                            }
+                            .background(if (isSelected) BrandBlue.copy(alpha = 0.06f) else Color.Transparent)
+                            .padding(horizontal = 24.dp, vertical = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            period.label,
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (isSelected) BrandBlue else MaterialTheme.colorScheme.onSurface
+                        )
+                        if (isSelected) {
+                            Icon(Icons.Default.Check, contentDescription = "Selected", tint = BrandBlue)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ExportButton(isExporting: Boolean, onClick: () -> Unit) {
+    GymSphereButton(
+        onClick = { if (!isExporting) onClick() },
+        modifier = Modifier.fillMaxWidth(),
+        containerColor = BrandBlue
+    ) {
+        if (isExporting) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                color = Color.White,
+                strokeWidth = 2.dp
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Preparing CSV…")
+        } else {
+            Icon(Icons.Default.FileDownload, contentDescription = null)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Export CSV")
+        }
+    }
+}
+
+// ----------------------------------------------------------- summary cards
+
+@Composable
+fun CollectionsCard(report: GymReport) {
+    val percent = report.collectionsChangePercent
+    val (changeText, changeColor, trendIcon) = when {
+        percent == null -> Triple("No collections in the previous period", Color.Gray, null)
+        percent >= 0 -> Triple("+${formatPercent(percent)}% vs previous period", UpGreen, Icons.Default.TrendingUp)
+        else -> Triple("${formatPercent(percent)}% vs previous period", DownRed, Icons.Default.TrendingDown)
+    }
+    SummaryCard(
+        title = "Total Collections",
+        amount = formatIndianCurrency(report.collections),
+        change = changeText,
+        changeColor = changeColor,
+        trendIcon = trendIcon,
+        icon = Icons.Default.AccountBalanceWallet,
+        iconBackgroundColor = Color(0xFFE8F5E9),
+        iconColor = UpGreen
+    )
+}
+
+@Composable
+fun ActiveMembersCard(report: GymReport) {
+    val hasNew = report.newMembers > 0
+    SummaryCard(
+        title = "Active Members",
+        amount = formatCount(report.activeMembers),
+        change = if (hasNew) "+${report.newMembers} new this period" else "No new members this period",
+        changeColor = if (hasNew) Color(0xFF2196F3) else Color.Gray,
+        trendIcon = if (hasNew) Icons.Default.TrendingUp else null,
+        icon = Icons.Default.Groups,
+        iconBackgroundColor = Color(0xFFE3F2FD),
+        iconColor = Color(0xFF2196F3)
+    )
 }
 
 @Composable
@@ -147,7 +347,9 @@ fun SummaryCard(
     title: String,
     amount: String,
     change: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    changeColor: Color,
+    trendIcon: ImageVector?,
+    icon: ImageVector,
     iconBackgroundColor: Color,
     iconColor: Color
 ) {
@@ -163,14 +365,16 @@ fun SummaryCard(
                 Text(amount, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Default.TrendingUp,
-                        contentDescription = null,
-                        tint = iconColor,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(change, style = MaterialTheme.typography.labelSmall, color = iconColor)
+                    if (trendIcon != null) {
+                        Icon(
+                            trendIcon,
+                            contentDescription = null,
+                            tint = changeColor,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                    }
+                    Text(change, style = MaterialTheme.typography.labelSmall, color = changeColor)
                 }
             }
             Box(
@@ -187,8 +391,14 @@ fun SummaryCard(
 }
 
 @Composable
-fun PendingRenewalsCard() {
-    GymSphereCard(modifier = Modifier.fillMaxWidth(), containerColor = Color.White) {
+fun PendingRenewalsCard(count: Int?, onClick: () -> Unit) {
+    GymSphereCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick),
+        containerColor = Color.White
+    ) {
         Box(modifier = Modifier.fillMaxWidth()) {
             // Left border indicator
             Box(
@@ -196,10 +406,7 @@ fun PendingRenewalsCard() {
                     .width(4.dp)
                     .height(60.dp)
                     .align(Alignment.CenterStart)
-                    .background(
-                        Color(0xFFD32F2F),
-                        RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp)
-                    )
+                    .background(DownRed, RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp))
             )
             Row(
                 modifier = Modifier.padding(20.dp).fillMaxWidth(),
@@ -209,9 +416,17 @@ fun PendingRenewalsCard() {
                 Column(modifier = Modifier.padding(start = 8.dp).weight(1f)) {
                     Text("Pending Renewals", style = MaterialTheme.typography.labelLarge, color = Color.Gray)
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text("86", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                    Text(
+                        count?.toString() ?: "–",
+                        style = MaterialTheme.typography.displaySmall,
+                        fontWeight = FontWeight.Bold
+                    )
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text("Requires follow-up", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                    Text(
+                        "Expired or expiring in 7 days · Tap to follow up",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.Gray
+                    )
                 }
                 Box(
                     modifier = Modifier
@@ -220,129 +435,232 @@ fun PendingRenewalsCard() {
                         .background(Color(0xFFFFEBEE)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFD32F2F))
+                    Icon(Icons.Default.Warning, contentDescription = null, tint = DownRed)
                 }
             }
         }
     }
 }
 
+// --------------------------------------------------- membership growth line
+
 @Composable
-fun MembershipGrowthSection() {
+fun MembershipGrowthSection(points: List<GrowthPoint>) {
     GymSphereCard(modifier = Modifier.fillMaxWidth(), containerColor = Color.White) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Membership Growth", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                IconButton(onClick = {}) {
-                    Icon(Icons.Default.MoreVert, contentDescription = null)
-                }
-            }
+            Text("Membership Growth", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(
+                "Total members, last 6 months",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.Gray
+            )
             Spacer(modifier = Modifier.height(16.dp))
-            // Placeholder for Line Chart
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(200.dp)
-                    .background(Color(0xFFF1F3F4), RoundedCornerShape(8.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-                    // Simple representation of a line chart
-                    val path = androidx.compose.ui.graphics.Path().apply {
-                        moveTo(0f, size.height * 0.7f)
-                        quadraticTo(size.width * 0.2f, size.height * 0.65f, size.width * 0.4f, size.height * 0.7f)
-                        quadraticTo(size.width * 0.6f, size.height * 0.75f, size.width * 0.8f, size.height * 0.4f)
-                        quadraticTo(size.width * 0.9f, size.height * 0.2f, size.width, size.height * 0.3f)
+
+            if (points.isEmpty() || points.all { it.totalMembers == 0 }) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().height(160.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("No members yet", color = Color.Gray)
+                }
+            } else {
+                val maxValue = points.maxOf { it.totalMembers }.coerceAtLeast(1)
+                val textMeasurer = rememberTextMeasurer()
+                val valueStyle = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                val gridColor = Color.LightGray.copy(alpha = 0.5f)
+
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(160.dp)
+                ) {
+                    val topSpace = 24.dp.toPx()                   // room for the numbers above points
+                    val chartBottom = size.height - 6.dp.toPx()
+                    val chartHeight = chartBottom - topSpace
+                    val slotWidth = size.width / points.size
+
+                    val positions = points.mapIndexed { i, p ->
+                        Offset(
+                            x = i * slotWidth + slotWidth / 2,
+                            y = topSpace + chartHeight * (1f - p.totalMembers.toFloat() / maxValue)
+                        )
+                    }
+
+                    // Baseline
+                    drawLine(gridColor, Offset(0f, chartBottom), Offset(size.width, chartBottom), 1.dp.toPx())
+
+                    // Soft fill under the line
+                    val area = Path().apply {
+                        moveTo(positions.first().x, chartBottom)
+                        positions.forEach { lineTo(it.x, it.y) }
+                        lineTo(positions.last().x, chartBottom)
+                        close()
+                    }
+                    drawPath(area, color = BrandBlue.copy(alpha = 0.12f))
+
+                    // The line
+                    val line = Path().apply {
+                        moveTo(positions.first().x, positions.first().y)
+                        positions.drop(1).forEach { lineTo(it.x, it.y) }
                     }
                     drawPath(
-                        path = path,
-                        color = Color(0xFF0052CC),
-                        style = Stroke(width = 3.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                        line,
+                        color = BrandBlue,
+                        style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                     )
+
+                    // Dots + member count above each dot
+                    positions.forEachIndexed { i, point ->
+                        drawCircle(Color.White, radius = 5.dp.toPx(), center = point)
+                        drawCircle(BrandBlue, radius = 5.dp.toPx(), center = point, style = Stroke(2.dp.toPx()))
+
+                        val label = textMeasurer.measure(points[i].totalMembers.toString(), valueStyle)
+                        drawText(
+                            label,
+                            topLeft = Offset(
+                                x = point.x - label.size.width / 2f,
+                                y = point.y - label.size.height - 6.dp.toPx()
+                            )
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    points.forEachIndexed { i, p ->
+                        val isCurrent = i == points.lastIndex
+                        Text(
+                            text = p.monthLabel,
+                            modifier = Modifier.weight(1f),
+                            textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                            color = if (isCurrent) BrandBlue else Color.Gray,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }
     }
 }
 
+// ------------------------------------------------------ earnings by plan
+
 @Composable
-fun EarningsSplitSection() {
+fun EarningsSplitSection(split: List<PlanSplit>) {
     GymSphereCard(modifier = Modifier.fillMaxWidth(), containerColor = Color.White) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text("Earnings Split", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            Spacer(modifier = Modifier.height(24.dp))
-            
-            // Donut Chart
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(180.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Canvas(modifier = Modifier.size(150.dp)) {
-                    val strokeWidth = 15.dp.toPx()
-                    // Strength Memberships (Blue) - 65%
-                    drawArc(
-                        color = Color(0xFF0052CC),
-                        startAngle = -90f,
-                        sweepAngle = 234f, // 360 * 0.65
-                        useCenter = false,
-                        style = Stroke(strokeWidth)
-                    )
-                    // Cardio & Classes (Green) - 35%
-                    drawArc(
-                        color = Color(0xFF2E7D32),
-                        startAngle = 144f, // -90 + 234
-                        sweepAngle = 126f, // 360 * 0.35
-                        useCenter = false,
-                        style = Stroke(strokeWidth)
-                    )
+            Text("Earnings by Plan", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(
+                "Collections in this period, by membership plan",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.Gray
+            )
+
+            val total = split.sumOf { it.amount }
+            if (split.isEmpty() || total <= 0.0) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().height(120.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("No payments in this period", color = Color.Gray)
                 }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("65%", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                    Text("Strength", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+            } else {
+                Spacer(modifier = Modifier.height(24.dp))
+
+                // Donut
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(170.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Canvas(modifier = Modifier.size(150.dp)) {
+                        val strokeWidth = 18.dp.toPx()
+                        val inset = strokeWidth / 2
+                        var startAngle = -90f
+                        split.forEachIndexed { index, item ->
+                            val sweep = (item.amount / total * 360).toFloat()
+                            drawArc(
+                                color = SplitColors[index % SplitColors.size],
+                                startAngle = startAngle,
+                                sweepAngle = sweep,
+                                useCenter = false,
+                                topLeft = Offset(inset, inset),
+                                size = Size(size.width - strokeWidth, size.height - strokeWidth),
+                                style = Stroke(strokeWidth)
+                            )
+                            startAngle += sweep
+                        }
+                    }
+                    // Biggest plan in the middle (list arrives sorted biggest first)
+                    val top = split.first()
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            "${percentOf(top.amount, total)}%",
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            top.planName,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.Gray,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 100.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(24.dp))
+
+                split.forEachIndexed { index, item ->
+                    EarningsSplitItem(
+                        label = item.planName,
+                        amount = formatIndianCurrency(item.amount),
+                        percent = percentOf(item.amount, total),
+                        color = SplitColors[index % SplitColors.size]
+                    )
+                    if (index != split.lastIndex) Spacer(modifier = Modifier.height(8.dp))
                 }
             }
-            
-            Spacer(modifier = Modifier.height(24.dp))
-            
-            EarningsSplitItem(
-                label = "Strength Memberships",
-                amount = "₹27,625",
-                color = Color(0xFF0052CC)
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            EarningsSplitItem(
-                label = "Cardio & Classes",
-                amount = "₹14,875",
-                color = Color(0xFF2E7D32)
-            )
         }
     }
 }
 
 @Composable
-fun EarningsSplitItem(label: String, amount: String, color: Color) {
+fun EarningsSplitItem(label: String, amount: String, percent: Int, color: Color) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(color))
             Spacer(modifier = Modifier.width(8.dp))
-            Text(label, style = MaterialTheme.typography.bodyMedium)
+            Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("$percent%", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
         }
         Text(amount, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
     }
 }
 
+// ------------------------------------------------------- recent payments
+
 @Composable
-fun RecentCollectionsSection() {
+fun RecentCollectionsSection(
+    payments: List<RecentPayment>,
+    showAll: Boolean,
+    onToggleShowAll: () -> Unit
+) {
     GymSphereCard(modifier = Modifier.fillMaxWidth(), containerColor = Color.White) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -351,33 +669,50 @@ fun RecentCollectionsSection() {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("Recent Collections", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                TextButton(onClick = {}) {
-                    Text("View All")
+                if (payments.size > RECENT_PREVIEW_COUNT) {
+                    TextButton(onClick = onToggleShowAll) {
+                        Text(if (showAll) "Show Less" else "View All (${payments.size})")
+                    }
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))
-            
-            // Header Row
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("Member", style = MaterialTheme.typography.labelSmall, color = Color.Gray, modifier = Modifier.weight(1.5f))
-                Text("Plan Type", style = MaterialTheme.typography.labelSmall, color = Color.Gray, modifier = Modifier.weight(1f))
-                Text("Date", style = MaterialTheme.typography.labelSmall, color = Color.Gray, modifier = Modifier.weight(0.7f))
+
+            if (payments.isEmpty()) {
+                Text(
+                    "No payments in this period",
+                    color = Color.Gray,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp)
+                )
+            } else {
+                // Header Row
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                ) {
+                    Text("Member", style = MaterialTheme.typography.labelSmall, color = Color.Gray, modifier = Modifier.weight(1.5f))
+                    Text("Plan", style = MaterialTheme.typography.labelSmall, color = Color.Gray, modifier = Modifier.weight(1f))
+                    Text(
+                        "Amount",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.Gray,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.weight(0.9f)
+                    )
+                }
+
+                HorizontalDivider(color = Color(0xFFEEEEEE))
+
+                val visible = if (showAll) payments else payments.take(RECENT_PREVIEW_COUNT)
+                visible.forEach { payment ->
+                    CollectionItem(payment)
+                }
             }
-            
-            HorizontalDivider(color = Color(0xFFEEEEEE))
-            
-            CollectionItem("John Doe", "Annual Strength", "Oct 24 2023", "JD")
-            CollectionItem("Sarah Smith", "Monthly Cardio", "Oct 24 2023", null)
-            CollectionItem("Mike Johnson", "Quarterly All-Access", "Oct 23 2023", "MJ")
         }
     }
 }
 
 @Composable
-fun CollectionItem(name: String, plan: String, date: String, initials: String?) {
+fun CollectionItem(payment: RecentPayment) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -390,16 +725,72 @@ fun CollectionItem(name: String, plan: String, date: String, initials: String?) 
                     .background(Color(0xFFEEEEEE)),
                 contentAlignment = Alignment.Center
             ) {
-                if (initials != null) {
+                val initials = initialsOf(payment.memberName)
+                if (initials.isNotEmpty()) {
                     Text(initials, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                 } else {
                     Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.Gray)
                 }
             }
             Spacer(modifier = Modifier.width(8.dp))
-            Text(name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+            Column {
+                Text(
+                    payment.memberName,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(payment.dateText, style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+            }
         }
-        Text(plan, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-        Text(date, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(0.7f), color = Color.Gray)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(payment.planType ?: "—", style = MaterialTheme.typography.bodySmall)
+            payment.paymentType?.let { type ->
+                Text(
+                    type.replaceFirstChar { it.uppercase() },     // "renewal" -> "Renewal"
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.Gray
+                )
+            }
+        }
+        Text(
+            formatIndianCurrency(payment.amount),
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(0.9f)
+        )
     }
 }
+
+// ------------------------------------------------------------- misc
+
+@Composable
+private fun ErrorState(message: String, onRetry: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(message, color = Color.Gray, textAlign = TextAlign.Center)
+        Spacer(modifier = Modifier.height(12.dp))
+        Button(onClick = onRetry) { Text("Retry") }
+    }
+}
+
+/** 12.345 -> "12.3", -3.0 -> "-3.0" */
+private fun formatPercent(value: Double): String = (round(value * 10) / 10).toString()
+
+/** Share of [part] in [total] as a whole number, e.g. 65 */
+private fun percentOf(part: Double, total: Double): Int =
+    if (total <= 0.0) 0 else round(part / total * 100).toInt()
+
+/** 1248 -> "1,248", 125000 -> "1,25,000" (Indian grouping, no ₹) */
+private fun formatCount(value: Int): String = formatIndianCurrency(value.toDouble()).removePrefix("₹")
+
+/** "Ravi Kumar" -> "RK", "sam" -> "S" */
+private fun initialsOf(name: String): String =
+    name.split(" ")
+        .filter { it.isNotBlank() }
+        .take(2)
+        .joinToString("") { it.first().uppercase() }

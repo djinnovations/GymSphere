@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Folders the app is allowed to share files from (used by Export CSV) -->
+<paths>
+    <cache-path name="exports" path="exports/" />
+</paths>

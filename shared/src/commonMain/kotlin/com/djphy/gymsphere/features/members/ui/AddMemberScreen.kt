@@ -76,6 +76,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.djphy.gymsphere.core.designsystem.GymSphereButton
 import com.djphy.gymsphere.core.designsystem.GymSphereCard
+import com.djphy.gymsphere.features.dashboard.ui.formatIndianCurrency
 import com.djphy.gymsphere.features.members.AddMemberUiState
 import com.djphy.gymsphere.features.members.AddMemberViewModel
 import com.djphy.gymsphere.features.members.HeightUnit
@@ -167,7 +168,7 @@ fun AddMemberScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             SectionHeader(icon = Icons.Default.Person, title = "Personal Information", color = Color(0xFF0070EB))
-            
+
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 ModernTextField(
                     value = uiState.name,
@@ -176,7 +177,7 @@ fun AddMemberScreen(
                     placeholder = "John Doe",
                     leadingIcon = Icons.Default.PersonOutline
                 )
-                
+
                 ModernTextField(
                     value = uiState.email,
                     onValueChange = viewModel::onEmailChange,
@@ -267,9 +268,9 @@ fun AddMemberScreen(
                     label = "Height",
                     units = listOf("cm", "ft"),
                     selectedUnit = if (uiState.heightUnit == HeightUnit.FEET) "ft" else "cm",
-                    onUnitChange = { 
+                    onUnitChange = {
                         val unit = if (it == "ft") HeightUnit.FEET else HeightUnit.CM
-                        viewModel.onHeightUnitChange(unit) 
+                        viewModel.onHeightUnitChange(unit)
                     }
                 )
 
@@ -282,7 +283,7 @@ fun AddMemberScreen(
                         suffix = "%",
                         modifier = Modifier.weight(1f)
                     )
-                    
+
                     Box(
                         modifier = Modifier
                             .weight(1.2f)
@@ -332,22 +333,25 @@ fun AddMemberScreen(
                 containerColor = Color(0xFFF1F4F9)
             ) {
                 Row(
-                    modifier = Modifier.padding(20.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
-                        Text("Total Due Today", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        Text("Excludes setup fee (₹25)", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
-                    }
+                    Text("Total Due Today", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Column(horizontalAlignment = Alignment.End) {
                         Text(
-                            "₹${uiState.calculatedCost.toInt()}",
+                            formatIndianCurrency(uiState.calculatedCost),   // "₹2,850"
                             style = MaterialTheme.typography.displayMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
-                        Text("/ month", style = MaterialTheme.typography.labelSmall)
+                        Text(
+                            planDurationText(uiState.selectedPlan.months),  // "for 3 months"
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.Gray
+                        )
                     }
                 }
             }
@@ -366,6 +370,10 @@ fun AddMemberScreen(
         }
     }
 }
+
+/** 1 -> "for 1 month", 3 -> "for 3 months", 12 -> "for 12 months" */
+private fun planDurationText(months: Int): String =
+    if (months == 1) "for 1 month" else "for $months months"
 
 @Composable
 fun SectionHeader(icon: ImageVector, title: String, color: Color) {
@@ -597,7 +605,7 @@ fun DynamicProgramSelector(
         if (programs.isEmpty()) {
             Text("No programs configured. Please add programs in Gym Registration.", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
         }
-        
+
         programs.forEach { program ->
             ProgramSelectionItem(
                 program = program,
@@ -677,12 +685,12 @@ fun BmiDetailsContent(uiState: AddMemberUiState) {
     ) {
         Text("BMI Result", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(24.dp))
-        
+
         // Gauge Visualization
         Box(contentAlignment = Alignment.Center, modifier = Modifier.size(200.dp)) {
             Canvas(modifier = Modifier.size(200.dp)) {
                 val strokeWidth = 20.dp.toPx()
-                
+
                 // Draw background arc with sections
                 drawArc(
                     color = Color(0xFF2196F3).copy(alpha = 0.2f),
@@ -721,7 +729,7 @@ fun BmiDetailsContent(uiState: AddMemberUiState) {
                     bmi < 30f -> 270f + ((bmi - 25f) / 5f) * 45f
                     else -> 315f + ((bmi - 30f) / 10f).coerceAtMost(1f) * 45f
                 }
-                
+
                 val highlightColor = Color(uiState.bmiColor)
                 drawArc(
                     color = highlightColor,
@@ -770,7 +778,7 @@ fun BmiDetailsContent(uiState: AddMemberUiState) {
         }
 
         Spacer(modifier = Modifier.height(32.dp))
-        
+
         Text("BMI table for adults", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth())
         Spacer(modifier = Modifier.height(8.dp))
         Text(
@@ -781,7 +789,7 @@ fun BmiDetailsContent(uiState: AddMemberUiState) {
         Spacer(modifier = Modifier.height(16.dp))
 
         BmiTable()
-        
+
         Spacer(modifier = Modifier.height(40.dp))
     }
 }

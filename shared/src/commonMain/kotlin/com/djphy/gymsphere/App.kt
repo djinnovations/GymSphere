@@ -98,6 +98,10 @@ private fun AuthenticatedApp() {
                 currentScreen = Screen.Dashboard
             }
 
+            is Screen.Reports -> {
+                currentScreen = Screen.Dashboard
+            }
+
             else -> Unit
         }
     }
@@ -162,15 +166,10 @@ private fun AuthenticatedApp() {
         )
 
         is Screen.Reports -> ReportsScreen(
-            onNavigateToDashboard = {
-                currentScreen = Screen.Dashboard
-            },
-            onNavigateToAttendance = {
-                currentScreen = Screen.Attendance
-            },
-            onNavigateToMembers = {
-                currentScreen = Screen.Members
-            }
+            onNavigateToDashboard = { currentScreen = Screen.Dashboard },
+            onNavigateToAttendance = { currentScreen = Screen.Attendance },
+            onNavigateToMembers = { currentScreen = Screen.Members },
+            onNavigateToRenewals = { currentScreen = Screen.Renewals }
         )
 
         is Screen.Renewals -> RenewalsScreen(
