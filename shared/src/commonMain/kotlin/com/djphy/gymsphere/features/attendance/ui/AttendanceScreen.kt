@@ -51,7 +51,7 @@ fun AttendanceScreen(
     onNavigateToRenewals: () -> Unit = {},
     onNavigateToDashboard: () -> Unit = {},
     onNavigateToReports: () -> Unit = {},
-    onNavigateToMembers: () -> Unit = {}
+    onNavigateToMembers: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -73,7 +73,8 @@ fun AttendanceScreen(
                 currentRoute = "QR",
                 onHomeClick = onNavigateToDashboard,
                 onReportsClick = onNavigateToReports,
-                onMembersClick = onNavigateToMembers
+                onMembersClick = onNavigateToMembers,
+                onRenewalsClick = onNavigateToRenewals,
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },

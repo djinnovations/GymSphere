@@ -145,6 +145,9 @@ private fun AuthenticatedApp() {
             onNavigateToReports = {
                 currentScreen = Screen.Reports
             },
+            onNavigateToRenewals = {
+                currentScreen = Screen.Renewals
+            },
             onAddMemberClick = {
                 currentScreen = Screen.AddMember
             }
