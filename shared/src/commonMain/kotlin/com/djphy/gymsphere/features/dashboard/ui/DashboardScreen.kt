@@ -1,7 +1,9 @@
 package com.djphy.gymsphere.features.dashboard.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -13,12 +15,22 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.intl.Locale
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -137,7 +149,10 @@ fun DashboardScreen(
                 )
             }
             item {
-                RevenueGrowthSection()
+                RevenueGrowthSection(
+                    year = uiState.revenueYear,
+                    monthlyRevenue = uiState.revenueByMonth
+                )
             }
             item {
                 UrgentRenewalsSection(
@@ -330,8 +345,13 @@ fun MembersSummaryRow(activeCount: Int, expiredCount: Int) {
     }
 }
 
+private val MONTH_NAMES = listOf(
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+)
+
 @Composable
-fun RevenueGrowthSection() {
+fun RevenueGrowthSection(year: Int, monthlyRevenue: List<Double>) {
     GymSphereCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -340,18 +360,112 @@ fun RevenueGrowthSection() {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("Revenue Growth", style = MaterialTheme.typography.headlineMedium)
-                GymSphereBadge("YTD 2024", Color.LightGray.copy(alpha = 0.3f), Color.DarkGray)
+                if (year > 0) {
+                    GymSphereBadge("YTD $year", Color.LightGray.copy(alpha = 0.3f), Color.DarkGray)
+                }
             }
-            Spacer(modifier = Modifier.height(24.dp))
-            // Placeholder for Chart
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(150.dp)
-                    .background(Color.LightGray.copy(alpha = 0.1f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("Chart Placeholder", color = Color.Gray)
+
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                "Total: ${formatIndianCurrency(monthlyRevenue.sum())}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+
+            if (monthlyRevenue.isEmpty() || monthlyRevenue.all { it == 0.0 }) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().height(150.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("No payments recorded this year yet", color = Color.Gray)
+                }
+            } else {
+                // The last bar is always the current (still in-progress) month.
+                val currentIndex = monthlyRevenue.lastIndex
+
+                // Which bar's amount is shown. Starts on the current month,
+                // changes when the owner taps a bar, resets when new data loads.
+                var selectedIndex by remember(monthlyRevenue) { mutableStateOf(currentIndex) }
+
+                val primary = MaterialTheme.colorScheme.primary
+                val maxValue = monthlyRevenue.max()
+                val textMeasurer = rememberTextMeasurer()
+                val valueStyle = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(170.dp)
+                        .pointerInput(monthlyRevenue) {
+                            detectTapGestures { tap ->
+                                val slotWidth = size.width.toFloat() / monthlyRevenue.size
+                                selectedIndex = (tap.x / slotWidth).toInt()
+                                    .coerceIn(0, monthlyRevenue.lastIndex)
+                            }
+                        }
+                ) {
+                    val labelSpace = 28.dp.toPx()              // room above the tallest bar for the amount
+                    val chartHeight = size.height - labelSpace
+                    val slotWidth = size.width / monthlyRevenue.size
+                    val barWidth = slotWidth * 0.6f
+
+                    // 1. Bars: current month = full colour, tapped month = medium, rest = light
+                    monthlyRevenue.forEachIndexed { index, value ->
+                        val barHeight = (value / maxValue).toFloat() * chartHeight
+                        val color = when (index) {
+                            currentIndex -> primary
+                            selectedIndex -> primary.copy(alpha = 0.6f)
+                            else -> primary.copy(alpha = 0.3f)
+                        }
+                        drawRoundRect(
+                            color = color,
+                            topLeft = Offset(
+                                x = index * slotWidth + (slotWidth - barWidth) / 2,
+                                y = size.height - barHeight
+                            ),
+                            size = Size(barWidth, barHeight),
+                            cornerRadius = CornerRadius(4.dp.toPx())
+                        )
+                    }
+
+                    // 2. Amount above the selected bar
+                    val selectedValue = monthlyRevenue[selectedIndex]
+                    val label = textMeasurer.measure(formatIndianCurrency(selectedValue), valueStyle)
+                    val selectedBarHeight = (selectedValue / maxValue).toFloat() * chartHeight
+                    val barCenterX = selectedIndex * slotWidth + slotWidth / 2
+                    val labelX = (barCenterX - label.size.width / 2f)
+                        .coerceIn(0f, (size.width - label.size.width).coerceAtLeast(0f)) // keep inside the card
+                    val labelY = size.height - selectedBarHeight - label.size.height - 4.dp.toPx()
+                    drawText(label, topLeft = Offset(labelX, labelY))
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    monthlyRevenue.indices.forEach { i ->
+                        val isSelected = i == selectedIndex
+                        Text(
+                            text = MONTH_NAMES[i],
+                            modifier = Modifier.weight(1f),
+                            textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                            color = if (isSelected) primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    "Tap a bar to see its amount",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                )
             }
         }
     }

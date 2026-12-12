@@ -23,7 +23,9 @@ data class DashboardUiState(
     val monthlyGrowth: String? = null,      // "+12.5% vs last month", hidden when null
     val activeMembers: Int = 0,
     val expiredMembers: Int = 0,
-    val connectionStatus: String = "Checking..."
+    val connectionStatus: String = "Checking...",
+    val revenueYear: Int = 0,
+    val revenueByMonth: List<Double> = emptyList()   // Jan..current month
 )
 
 class DashboardViewModel(
@@ -75,7 +77,7 @@ class DashboardViewModel(
         }
     }
 
-    /** Earnings calculated live from the payments table. */
+    /** Earnings cards + revenue chart, all calculated in Supabase from the payments table. */
     private fun loadEarnings(gymId: String) {
         viewModelScope.launch {
             try {
@@ -85,7 +87,9 @@ class DashboardViewModel(
                         lifetimeEarnings = earnings.lifetime,
                         monthlyEarnings = earnings.thisMonth,
                         monthLabel = earnings.monthLabel,
-                        monthlyGrowth = earnings.growthText
+                        monthlyGrowth = earnings.growthText,
+                        revenueYear = earnings.year,
+                        revenueByMonth = earnings.monthlyRevenue
                     )
                 }
             } catch (e: CancellationException) {
