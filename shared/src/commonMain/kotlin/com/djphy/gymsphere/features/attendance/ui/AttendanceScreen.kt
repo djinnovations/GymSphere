@@ -47,6 +47,7 @@ import androidx.compose.runtime.setValue
 @Composable
 fun AttendanceScreen(
     viewModel: AttendanceViewModel = viewModel(factory = AttendanceViewModel.Companion.Factory),
+    onNavigateToRenewals: () -> Unit = {},
     onNavigateToDashboard: () -> Unit = {},
     onNavigateToReports: () -> Unit = {},
     onNavigateToMembers: () -> Unit = {}

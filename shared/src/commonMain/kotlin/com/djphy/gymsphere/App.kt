@@ -18,6 +18,7 @@ import com.djphy.gymsphere.features.onboarding.OnboardingViewModel
 import com.djphy.gymsphere.features.onboarding.data.model.ProgramDto
 import com.djphy.gymsphere.features.onboarding.ui.AddProgramScreen
 import com.djphy.gymsphere.features.onboarding.ui.GymRegistrationScreen
+import com.djphy.gymsphere.features.renewals.ui.RenewalsScreen
 import com.djphy.gymsphere.features.reports.ui.ReportsScreen
 
 // BackHandler is platform specific, we'll use a simple Expect/Actual or platform-specific check if needed
@@ -37,6 +38,7 @@ sealed class Screen {
     object Members : Screen()
     object Attendance : Screen()
     object Reports : Screen()
+    object Renewals : Screen()
 }
 
 @Composable
@@ -92,6 +94,10 @@ private fun AuthenticatedApp() {
                 currentScreen = Screen.Members
             }
 
+            is Screen.Renewals -> {
+                currentScreen = Screen.Dashboard
+            }
+
             else -> Unit
         }
     }
@@ -110,6 +116,9 @@ private fun AuthenticatedApp() {
             },
             onNavigateToMembers = {
                 currentScreen = Screen.Members
+            },
+            onNavigateToRenewals = {
+                currentScreen = Screen.Renewals
             },
             onNavigateToGymProfile = {
                 currentScreen = Screen.Onboarding
@@ -146,6 +155,9 @@ private fun AuthenticatedApp() {
             },
             onNavigateToMembers = {
                 currentScreen = Screen.Members
+            },
+            onNavigateToRenewals = {
+                currentScreen = Screen.Renewals
             }
         )
 
@@ -158,6 +170,21 @@ private fun AuthenticatedApp() {
             },
             onNavigateToMembers = {
                 currentScreen = Screen.Members
+            }
+        )
+
+        is Screen.Renewals -> RenewalsScreen(
+            onNavigateToDashboard = {
+                currentScreen = Screen.Dashboard
+            },
+            onNavigateToMembers = {
+                currentScreen = Screen.Members
+            },
+            onNavigateToAttendance = {
+                currentScreen = Screen.Attendance
+            },
+            onNavigateToReports = {
+                currentScreen = Screen.Reports
             }
         )
 

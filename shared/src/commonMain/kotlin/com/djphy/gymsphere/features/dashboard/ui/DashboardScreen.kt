@@ -26,7 +26,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.djphy.gymsphere.core.designsystem.*
 import com.djphy.gymsphere.features.dashboard.DashboardUiState
 import com.djphy.gymsphere.features.dashboard.DashboardViewModel
-import com.djphy.gymsphere.features.dashboard.MemberRenewal
+import com.djphy.gymsphere.features.renewals.RenewalMember
+import com.djphy.gymsphere.features.renewals.ui.RenewalsViewModel
+import com.djphy.gymsphere.features.renewals.ui.components.ReminderActions
+import com.djphy.gymsphere.features.renewals.ui.components.RenewalListItem
+import com.djphy.gymsphere.features.renewals.ui.components.rememberReminderActions
 
 fun formatIndianCurrency(amount: Double): String {
     val rounded = kotlin.math.round(amount).toLong()
@@ -55,16 +59,21 @@ fun formatIndianCurrency(amount: Double): String {
 @Composable
 fun DashboardScreen(
     viewModel: DashboardViewModel = viewModel(), // Simple instantiation for now
+    renewalsViewModel: RenewalsViewModel = viewModel(factory = RenewalsViewModel.Factory),
     onAddMemberClick: () -> Unit = {},
     onNavigateToAttendance: () -> Unit = {},
     onNavigateToReports: () -> Unit = {},
     onNavigateToMembers: () -> Unit = {},
+    onNavigateToRenewals: () -> Unit = {},
     onNavigateToGymProfile: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val renewalsState by renewalsViewModel.uiState.collectAsStateWithLifecycle()
+    val reminderActions = rememberReminderActions(onError = {})
 
     LaunchedEffect(Unit) {
         viewModel.refresh()
+        renewalsViewModel.loadRenewals()
     }
 
     Scaffold(
@@ -79,7 +88,8 @@ fun DashboardScreen(
                 currentRoute = "Home",
                 onQRScanClick = onNavigateToAttendance,
                 onReportsClick = onNavigateToReports,
-                onMembersClick = onNavigateToMembers
+                onMembersClick = onNavigateToMembers,
+                onRenewalsClick = onNavigateToRenewals
             )
         },
         containerColor = MaterialTheme.colorScheme.background,
@@ -130,7 +140,12 @@ fun DashboardScreen(
                 RevenueGrowthSection()
             }
             item {
-                UrgentRenewalsSection(uiState.urgentRenewals)
+                UrgentRenewalsSection(
+                    renewals = renewalsState.urgent,
+                    isLoading = renewalsState.isLoading,
+                    reminderActions = reminderActions,
+                    onViewAllClick = onNavigateToRenewals
+                )
             }
             item {
                 Spacer(modifier = Modifier.height(16.dp))
@@ -343,7 +358,12 @@ fun RevenueGrowthSection() {
 }
 
 @Composable
-fun UrgentRenewalsSection(renewals: List<MemberRenewal>) {
+fun UrgentRenewalsSection(
+    renewals: List<RenewalMember>,
+    isLoading: Boolean,
+    reminderActions: ReminderActions,
+    onViewAllClick: () -> Unit
+) {
     GymSphereCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -359,42 +379,35 @@ fun UrgentRenewalsSection(renewals: List<MemberRenewal>) {
                 GymSphereBadge("< 3 Days", ExpiredRed.copy(alpha = 0.1f), ExpiredRed)
             }
             Spacer(modifier = Modifier.height(16.dp))
-            renewals.forEach { renewal ->
-                RenewalItem(renewal)
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            when {
+                isLoading && renewals.isEmpty() -> CircularProgressIndicator(
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .padding(16.dp)
+                )
+                renewals.isEmpty() -> Text(
+                    "No renewals due in the next 3 days",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.Gray,
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .padding(16.dp)
+                )
+                else -> renewals.take(3).forEach { member ->
+                    RenewalListItem(
+                        member = member,
+                        onCall = { reminderActions.call(member) },
+                        onEmail = { reminderActions.email(member) }
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                }
             }
             TextButton(
-                onClick = {},
+                onClick = onViewAllClick,
                 modifier = Modifier.align(Alignment.CenterHorizontally)
             ) {
                 Text("View All")
             }
-        }
-    }
-}
-
-@Composable
-fun RenewalItem(renewal: MemberRenewal) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(Color.LightGray),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(renewal.name.take(1))
-        }
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(renewal.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-            Text(renewal.expiryText, style = MaterialTheme.typography.labelSmall, color = ExpiredRed)
-        }
-        IconButton(onClick = {}) {
-            Icon(Icons.Default.Send, contentDescription = "Send Reminder", tint = MaterialTheme.colorScheme.primary)
         }
     }
 }
