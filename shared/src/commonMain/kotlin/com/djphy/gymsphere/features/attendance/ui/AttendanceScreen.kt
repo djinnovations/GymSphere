@@ -43,6 +43,7 @@ import com.djphy.gymsphere.features.attendance.ui.components.ScannerSection
 import com.djphy.gymsphere.features.dashboard.ui.DashboardBottomNavigation
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.djphy.gymsphere.features.attendance.AttendanceViewModel
 
 @Composable
 fun AttendanceScreen(

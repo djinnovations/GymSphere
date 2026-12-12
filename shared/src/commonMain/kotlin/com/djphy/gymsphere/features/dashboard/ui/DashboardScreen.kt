@@ -27,7 +27,7 @@ import com.djphy.gymsphere.core.designsystem.*
 import com.djphy.gymsphere.features.dashboard.DashboardUiState
 import com.djphy.gymsphere.features.dashboard.DashboardViewModel
 import com.djphy.gymsphere.features.renewals.RenewalMember
-import com.djphy.gymsphere.features.renewals.ui.RenewalsViewModel
+import com.djphy.gymsphere.features.renewals.RenewalsViewModel
 import com.djphy.gymsphere.features.renewals.ui.components.ReminderActions
 import com.djphy.gymsphere.features.renewals.ui.components.RenewalListItem
 import com.djphy.gymsphere.features.renewals.ui.components.rememberReminderActions

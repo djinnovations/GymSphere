@@ -1,4 +1,4 @@
-package com.djphy.gymsphere.features.renewals.ui
+package com.djphy.gymsphere.features.renewals
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -14,9 +14,11 @@ import com.djphy.gymsphere.features.onboarding.data.repository.GymRepository
 import com.djphy.gymsphere.features.payments.data.repo.MembershipPaymentRepository
 import com.djphy.gymsphere.features.payments.data.repo.PaymentType
 import com.djphy.gymsphere.features.payments.data.repo.SupabaseMembershipPaymentRepository
-import com.djphy.gymsphere.features.renewals.RenewalMember
 import com.djphy.gymsphere.features.renewals.data.RenewalsRepository
 import com.djphy.gymsphere.features.renewals.data.SupabaseRenewalsRepository
+import com.djphy.gymsphere.features.renewals.ui.RenewalForm
+import com.djphy.gymsphere.features.renewals.ui.RenewalTab
+import com.djphy.gymsphere.features.renewals.ui.RenewalsUiState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -74,7 +76,11 @@ class RenewalsViewModel(
 
     fun onRenewClick(member: RenewalMember) {
         _uiState.update {
-            it.copy(renewalForm = RenewalForm(member = member, plan = subscriptionPlanFromLabel(member.planType)))
+            it.copy(renewalForm = RenewalForm(
+                member = member,
+                plan = subscriptionPlanFromLabel(member.planType)
+            )
+            )
         }
         viewModelScope.launch {
             try {

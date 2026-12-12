@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.djphy.gymsphere.features.dashboard.ui.DashboardBottomNavigation
+import com.djphy.gymsphere.features.renewals.RenewalsViewModel
 import com.djphy.gymsphere.features.renewals.ui.components.RenewSheet
 import com.djphy.gymsphere.features.renewals.ui.components.RenewalListItem
 import com.djphy.gymsphere.features.renewals.ui.components.rememberReminderActions
