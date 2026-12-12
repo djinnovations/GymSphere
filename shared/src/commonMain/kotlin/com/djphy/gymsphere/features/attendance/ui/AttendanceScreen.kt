@@ -52,6 +52,7 @@ fun AttendanceScreen(
     onNavigateToDashboard: () -> Unit = {},
     onNavigateToReports: () -> Unit = {},
     onNavigateToMembers: () -> Unit = {},
+    onNavigateToGymProfile: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -118,11 +119,13 @@ fun AttendanceScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AttendanceTopBar() {
+private fun AttendanceTopBar(
+    onNavigateToGymProfile: () -> Unit = {}
+) {
     TopAppBar(
         title = {},
         actions = {
-            IconButton(onClick = {}) {
+            IconButton(onClick = onNavigateToGymProfile) {
                 Box(
                     modifier = Modifier
                         .size(32.dp)

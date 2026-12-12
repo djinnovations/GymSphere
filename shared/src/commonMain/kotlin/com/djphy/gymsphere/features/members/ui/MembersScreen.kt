@@ -40,7 +40,8 @@ fun MembersScreen(
     onNavigateToAttendance: () -> Unit = {},
     onNavigateToReports: () -> Unit = {},
     onNavigateToRenewals: () -> Unit = {},
-    onAddMemberClick: () -> Unit = {}
+    onAddMemberClick: () -> Unit = {},
+    onNavigateToGymProfile: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -52,7 +53,7 @@ fun MembersScreen(
             TopAppBar(
                 title = { Text("Members", fontWeight = FontWeight.Bold) },
                 actions = {
-                    IconButton(onClick = {}) {
+                    IconButton(onClick = onNavigateToGymProfile) {
                         Box(
                             modifier = Modifier
                                 .size(32.dp)
@@ -60,7 +61,12 @@ fun MembersScreen(
                                 .background(MaterialTheme.colorScheme.primary),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Default.Person, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                            Icon(
+                                Icons.Default.Person,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
                     }
                 },

@@ -150,6 +150,9 @@ private fun AuthenticatedApp() {
             },
             onAddMemberClick = {
                 currentScreen = Screen.AddMember
+            },
+            onNavigateToGymProfile = {
+                currentScreen = Screen.Onboarding
             }
         )
 
@@ -165,6 +168,9 @@ private fun AuthenticatedApp() {
             },
             onNavigateToRenewals = {
                 currentScreen = Screen.Renewals
+            },
+            onNavigateToGymProfile = {
+                currentScreen = Screen.Onboarding
             }
         )
 
