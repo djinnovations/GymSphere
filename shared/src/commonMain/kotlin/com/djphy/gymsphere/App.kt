@@ -86,19 +86,9 @@ private fun AuthenticatedApp() {
                 currentScreen = Screen.Onboarding
             }
 
-            is Screen.Onboarding -> {
-                currentScreen = Screen.Dashboard
-            }
-
-            is Screen.AddMember -> {
-                currentScreen = Screen.Members
-            }
-
-            is Screen.Renewals -> {
-                currentScreen = Screen.Dashboard
-            }
-
-            is Screen.Reports -> {
+            is Screen.Reports, Screen.Renewals,
+            Screen.Onboarding, Screen.AddMember,
+            Screen.Members, Screen.Attendance -> {
                 currentScreen = Screen.Dashboard
             }
 

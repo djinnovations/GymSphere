@@ -68,7 +68,7 @@ fun AttendanceScreen(
     }
 
     Scaffold(
-        topBar = { AttendanceTopBar() },
+        topBar = { AttendanceTopBar(onNavigateToGymProfile) },
         bottomBar = {
             DashboardBottomNavigation(
                 currentRoute = "QR",
@@ -109,7 +109,8 @@ fun AttendanceScreen(
             item {
                 AttendanceListSection(
                     uiState = uiState,
-                    onTabSelected = viewModel::onTabSelected
+                    onTabSelected = viewModel::onTabSelected,
+                    onSendBulkReminder = viewModel::onSendBulkReminderClick
                 )
             }
             item { Spacer(modifier = Modifier.height(16.dp)) }

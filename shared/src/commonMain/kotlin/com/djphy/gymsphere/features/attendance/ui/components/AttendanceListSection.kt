@@ -42,7 +42,8 @@ private const val COLLAPSED_COUNT = 5
 @Composable
 fun AttendanceListSection(
     uiState: AttendanceUiState,
-    onTabSelected: (AttendanceTab) -> Unit
+    onTabSelected: (AttendanceTab) -> Unit,
+    onSendBulkReminder: () -> Unit
 ) {
     var showAll by rememberSaveable { mutableStateOf(false) }
 
@@ -113,7 +114,7 @@ fun AttendanceListSection(
             if (!isRecentTab && members.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(8.dp))
                 GymSphereButton(
-                    onClick = {}, // TODO: bulk reminder (next step)
+                    onClick = onSendBulkReminder,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Send Bulk Reminder")

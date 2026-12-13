@@ -31,6 +31,10 @@ class AttendanceViewModel(
         loadAttendance()
     }
 
+    fun onSendBulkReminderClick() {
+        showMessage("Under development")
+    }
+
     fun loadAttendance() {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
