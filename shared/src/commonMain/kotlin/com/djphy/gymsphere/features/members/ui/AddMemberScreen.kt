@@ -83,6 +83,8 @@ import com.djphy.gymsphere.features.members.HeightUnit
 import com.djphy.gymsphere.features.members.PreferredTime
 import com.djphy.gymsphere.features.members.SubscriptionPlan
 import com.djphy.gymsphere.features.members.WeightUnit
+import com.djphy.gymsphere.features.members.discountPercentFor
+import com.djphy.gymsphere.features.members.priceFor
 import com.djphy.gymsphere.features.onboarding.data.model.ProgramDto
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -97,9 +99,13 @@ fun AddMemberScreen(
     val sheetState = rememberModalBottomSheetState()
     val snackbarHostState = remember { SnackbarHostState() }
 
+    // Fresh programs every time the screen opens (picks up changes from Gym Profile)
+    LaunchedEffect(Unit) { viewModel.loadPrograms() }
+
     LaunchedEffect(uiState.errorMessage) {
         uiState.errorMessage?.let {
             snackbarHostState.showSnackbar(it)
+            viewModel.onErrorShown()
         }
     }
 
@@ -317,12 +323,14 @@ fun AddMemberScreen(
                 Text("Duration", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 SubscriptionGrid(
                     selectedPlan = uiState.selectedPlan,
+                    program = uiState.selectedProgram,
                     onPlanSelected = viewModel::onPlanSelected
                 )
 
                 Text("Plan Type", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 DynamicProgramSelector(
                     programs = uiState.programs,
+                    isLoading = uiState.isLoadingPrograms,
                     selectedProgram = uiState.selectedProgram,
                     onProgramSelected = viewModel::onTrainingTypeSelected
                 )
@@ -519,21 +527,25 @@ fun PreferredTimeButton(
     }
 }
 
+/** The four durations. Price and "Save x%" come from the selected program's own pricing. */
 @Composable
 fun SubscriptionGrid(
     selectedPlan: SubscriptionPlan,
+    program: ProgramDto?,
     onPlanSelected: (SubscriptionPlan) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SubscriptionItem(
                 plan = SubscriptionPlan.MONTHLY,
+                program = program,
                 selected = selectedPlan == SubscriptionPlan.MONTHLY,
                 onClick = { onPlanSelected(SubscriptionPlan.MONTHLY) },
                 modifier = Modifier.weight(1f)
             )
             SubscriptionItem(
                 plan = SubscriptionPlan.THREE_MONTHS,
+                program = program,
                 selected = selectedPlan == SubscriptionPlan.THREE_MONTHS,
                 onClick = { onPlanSelected(SubscriptionPlan.THREE_MONTHS) },
                 modifier = Modifier.weight(1f)
@@ -542,12 +554,14 @@ fun SubscriptionGrid(
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SubscriptionItem(
                 plan = SubscriptionPlan.SIX_MONTHS,
+                program = program,
                 selected = selectedPlan == SubscriptionPlan.SIX_MONTHS,
                 onClick = { onPlanSelected(SubscriptionPlan.SIX_MONTHS) },
                 modifier = Modifier.weight(1f)
             )
             SubscriptionItem(
                 plan = SubscriptionPlan.ANNUAL,
+                program = program,
                 selected = selectedPlan == SubscriptionPlan.ANNUAL,
                 onClick = { onPlanSelected(SubscriptionPlan.ANNUAL) },
                 modifier = Modifier.weight(1f)
@@ -559,13 +573,17 @@ fun SubscriptionGrid(
 @Composable
 fun SubscriptionItem(
     plan: SubscriptionPlan,
+    program: ProgramDto?,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val price = program?.priceFor(plan)
+    val discount = program?.discountPercentFor(plan)   // null = gym gives no discount
+
     Box(
         modifier = modifier
-            .height(64.dp)
+            .height(72.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.05f) else Color.White)
             .border(
@@ -582,9 +600,17 @@ fun SubscriptionItem(
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Bold
             )
-            if (plan.discount != null) {
+            if (price != null) {
                 Text(
-                    plan.discount,
+                    formatIndianCurrency(price),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.Gray,
+                    fontSize = 11.sp
+                )
+            }
+            if (discount != null) {
+                Text(
+                    "Save $discount%",
                     style = MaterialTheme.typography.labelSmall,
                     color = Color(0xFF2E7D32),
                     fontWeight = FontWeight.ExtraBold,
@@ -599,11 +625,21 @@ fun SubscriptionItem(
 fun DynamicProgramSelector(
     programs: List<ProgramDto>,
     selectedProgram: ProgramDto?,
-    onProgramSelected: (ProgramDto) -> Unit
+    onProgramSelected: (ProgramDto) -> Unit,
+    isLoading: Boolean = false
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (programs.isEmpty()) {
-            Text("No programs configured. Please add programs in Gym Registration.", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+        if (programs.isEmpty() && isLoading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(24.dp).align(Alignment.CenterHorizontally),
+                strokeWidth = 2.dp
+            )
+        } else if (programs.isEmpty()) {
+            Text(
+                "No programs yet. Add one in Gym Profile (tap the profile icon on the Dashboard).",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.Gray
+            )
         }
 
         programs.forEach { program ->

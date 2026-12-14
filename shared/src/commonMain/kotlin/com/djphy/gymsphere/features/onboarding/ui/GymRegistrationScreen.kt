@@ -30,6 +30,7 @@ import com.djphy.gymsphere.features.members.ui.ModernTextField
 import com.djphy.gymsphere.features.onboarding.OnboardingEvent
 import com.djphy.gymsphere.features.onboarding.OnboardingViewModel
 import com.djphy.gymsphere.features.onboarding.data.model.ProgramDto
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -44,6 +45,8 @@ fun GymRegistrationScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    // True while the "saved" message is showing, so Save can't be tapped twice
+    var isClosing by remember { mutableStateOf(false) }
 
     LaunchedEffect(isEditMode) {
         viewModel.initialize(isEditMode)
@@ -56,9 +59,22 @@ fun GymRegistrationScreen(
                 }
 
                 OnboardingEvent.ProfileUpdateSuccess -> {
+                    isClosing = true
+                    scope.launch {
+                        snackbarHostState.showSnackbar("Gym profile & programs saved")
+                    }
+                    delay(1500)          // let the owner see the message
                     onComplete()
                 }
             }
+        }
+    }
+
+    // Any error (missing fields, network, Supabase) -> snackbar
+    LaunchedEffect(uiState.errorMessage) {
+        uiState.errorMessage?.let {
+            snackbarHostState.showSnackbar(it)
+            viewModel.onErrorShown()
         }
     }
 
@@ -75,7 +91,7 @@ fun GymRegistrationScreen(
                         }
                     },
                     modifier = Modifier.fillMaxWidth().height(56.dp),
-                    enabled = !uiState.isLoading
+                    enabled = !uiState.isLoading && !isClosing
                 ) {
                     if (uiState.isLoading) {
                         CircularProgressIndicator(color = Color.White, modifier = Modifier.size(24.dp))
@@ -122,7 +138,7 @@ fun GymRegistrationScreen(
             verticalArrangement = Arrangement.spacedBy(24.dp)
         ) {
             Spacer(modifier = Modifier.height(16.dp))
-            
+
             HeaderSection(isEditMode)
 
             FacilityProfileSection(uiState, viewModel, isEditMode)
@@ -136,7 +152,7 @@ fun GymRegistrationScreen(
                     onDelete = { viewModel.removeProgram(program) }
                 )
             }
-            
+
             Spacer(modifier = Modifier.height(100.dp))
         }
     }
@@ -250,7 +266,7 @@ fun ProgramsHeaderSection(onAddClick: () -> Unit) {
             Text("Programs & Pricing", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text("Configure monthly rates and tiered packages", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
         }
-        
+
         Button(
             onClick = onAddClick,
             shape = RoundedCornerShape(8.dp),
@@ -276,7 +292,7 @@ fun ProgramCard(program: ProgramDto, onEdit: () -> Unit, onDelete: () -> Unit) {
                     .align(Alignment.CenterEnd)
                     .background(Color(0xFF0052CC), RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp))
             )
-            
+
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
@@ -299,9 +315,9 @@ fun ProgramCard(program: ProgramDto, onEdit: () -> Unit, onDelete: () -> Unit) {
                         }
                     }
                 }
-                
+
                 Spacer(modifier = Modifier.height(16.dp))
-                
+
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -329,7 +345,7 @@ private fun calculateDiscount(monthlyRate: Double, tieredRate: Double, months: I
     if (monthlyRate <= 0) return null
     val standardPrice = monthlyRate * months
     if (tieredRate >= standardPrice) return null
-    
+
     val discountPercent = ((standardPrice - tieredRate) / standardPrice) * 100
     return if (discountPercent > 0) "${discountPercent.toInt()}%" else null
 }
@@ -357,7 +373,7 @@ fun PricingBadge(label: String, discount: String?, price: Double, suffix: String
                 } else {
                     Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(10.dp), tint = Color.Gray)
                 }
-                
+
                 Text(
                     "₹${price.toInt()}$suffix",
                     style = MaterialTheme.typography.labelSmall,

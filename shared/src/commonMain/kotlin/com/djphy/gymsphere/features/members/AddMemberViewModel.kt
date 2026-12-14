@@ -13,6 +13,7 @@ import com.djphy.gymsphere.features.payments.data.repo.MembershipPaymentReposito
 import com.djphy.gymsphere.features.payments.data.repo.PaymentType
 import com.djphy.gymsphere.features.payments.data.repo.SupabaseMembershipPaymentRepository
 import com.djphy.gymsphere.util.toUserMessage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,11 +21,16 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.math.pow
 
+/**
+ * Membership durations. Discounts are NOT fixed here – they come from each
+ * program's own prices (see discountPercentFor in PlanPricing.kt).
+ * `discount` is kept only so older code that reads it still compiles; it is always null.
+ */
 enum class SubscriptionPlan(val label: String, val months: Int, val discount: String? = null) {
     MONTHLY("Monthly", 1),
-    THREE_MONTHS("3 Months", 3, "Save 5%"),
-    SIX_MONTHS("6 Months", 6, "Save 10%"),
-    ANNUAL("Annual", 12, "Save 20%")
+    THREE_MONTHS("3 Months", 3),
+    SIX_MONTHS("6 Months", 6),
+    ANNUAL("Annual", 12)
 }
 
 enum class TrainingType(val label: String, val description: String) {
@@ -59,6 +65,7 @@ data class AddMemberUiState(
     val selectedPlan: SubscriptionPlan = SubscriptionPlan.MONTHLY,
     val selectedTrainingType: TrainingType = TrainingType.STRENGTH,
     val programs: List<ProgramDto> = emptyList(),
+    val isLoadingPrograms: Boolean = false,
     val selectedProgram: ProgramDto? = null,
     val calculatedCost: Double = 0.0,
     val isLoading: Boolean = false,
@@ -75,25 +82,47 @@ class AddMemberViewModel : ViewModel() {
     private val paymentRepository: MembershipPaymentRepository = SupabaseMembershipPaymentRepository(supabase)
     private val gymRepository = GymRepository()
 
-    init {
-        loadPrograms()
-    }
-
-    private fun loadPrograms() {
+    /**
+     * Called every time the Add Member screen opens, so programs added or edited
+     * in Gym Profile show up straight away (this ViewModel lives as long as the app).
+     */
+    fun loadPrograms() {
+        val gymId = SessionManager.gymId
+        if (gymId == null) {
+            _uiState.update { it.copy(errorMessage = "Gym session not found. Please log in again.") }
+            return
+        }
         viewModelScope.launch {
-            SessionManager.gymId?.let { id ->
-                try {
-                    val programs = gymRepository.getPrograms(id)
-                    _uiState.update { it.copy(
+            _uiState.update { it.copy(isLoadingPrograms = true) }
+            try {
+                val programs = gymRepository.getPrograms(gymId)
+                _uiState.update { state ->
+                    // Keep the owner's current choice if that program still exists
+                    val stillThere = programs.firstOrNull { it.id != null && it.id == state.selectedProgram?.id }
+                    state.copy(
                         programs = programs,
-                        selectedProgram = programs.firstOrNull()
-                    ) }
-                    calculateCost()
-                } catch (e: Exception) {
-                    // Handle error
+                        selectedProgram = stillThere ?: programs.firstOrNull(),
+                        isLoadingPrograms = false
+                    )
+                }
+                calculateCost()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                println("Add member – load programs error: ${e.message}")
+                _uiState.update {
+                    it.copy(
+                        isLoadingPrograms = false,
+                        errorMessage = "Couldn't load plans. Check your internet and try again."
+                    )
                 }
             }
         }
+    }
+
+    /** Called by the screen after the snackbar has shown the message. */
+    fun onErrorShown() {
+        _uiState.update { it.copy(errorMessage = null) }
     }
 
     fun onNameChange(name: String) {
@@ -172,7 +201,7 @@ class AddMemberViewModel : ViewModel() {
         if (heightInMeters > 0) {
             val bmiValue = weightInKg / heightInMeters.pow(2.0)
             val roundedBmi = (bmiValue * 10).toInt() / 10.0
-            
+
             val (category, color) = when {
                 bmiValue < 18.5 -> "Underweight" to 0xFF2196F3
                 bmiValue < 25.0 -> "Normal" to 0xFF4CAF50
@@ -182,7 +211,7 @@ class AddMemberViewModel : ViewModel() {
 
             val minHealthyWeight = 18.5 * heightInMeters.pow(2.0)
             val maxHealthyWeight = 24.9 * heightInMeters.pow(2.0)
-            
+
             val healthyRangeText = if (_uiState.value.weightUnit == WeightUnit.LBS) {
                 "${(minHealthyWeight / 0.453592).toInt()} - ${(maxHealthyWeight / 0.453592).toInt()} lbs"
             } else {
@@ -214,10 +243,10 @@ class AddMemberViewModel : ViewModel() {
     }
 
     private fun calculateCost() {
-        val selectedProgram = _uiState.value.selectedProgram ?: return
+        val selectedProgram = _uiState.value.selectedProgram
         val selectedPlan = _uiState.value.selectedPlan
-        
-        val total = selectedProgram.priceFor(selectedPlan)
+
+        val total = selectedProgram?.priceFor(selectedPlan) ?: 0.0
 
         _uiState.update { it.copy(calculatedCost = total) }
     }
@@ -226,6 +255,10 @@ class AddMemberViewModel : ViewModel() {
         val state = _uiState.value
         if (state.name.isBlank() || state.phone.isBlank()) {
             _uiState.update { it.copy(errorMessage = "Name and Phone are required") }
+            return
+        }
+        if (state.selectedProgram == null) {
+            _uiState.update { it.copy(errorMessage = "Add a program in Gym Profile before registering members") }
             return
         }
 

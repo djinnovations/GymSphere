@@ -9,6 +9,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.djphy.gymsphere.BackHandler
 import com.djphy.gymsphere.Screen
 import com.djphy.gymsphere.features.onboarding.OnboardingViewModel
+import com.djphy.gymsphere.features.onboarding.ui.AddProgramScreen
 import com.djphy.gymsphere.features.onboarding.ui.GymRegistrationScreen
 
 @Composable
@@ -47,9 +48,26 @@ fun LoginFlow() {
             )
         }
 
+        // Add / edit a program while registering a new gym
+        is Screen.AddProgram -> {
+            AddProgramScreen(
+                programToEdit = screen.program,
+                onBack = {
+                    currentScreen = Screen.Onboarding
+                },
+                onSave = { program ->
+                    if (screen.program != null) {
+                        onboardingViewModel.updateProgram(program)
+                    } else {
+                        onboardingViewModel.addProgram(program)
+                    }
+                    currentScreen = Screen.Onboarding
+                }
+            )
+        }
+
         else -> {
-            // These screens should never be reachable
-            // while inside LoginFlow.
+            // Dashboard, Members, etc. are only reachable after login (AuthenticatedApp).
         }
     }
 

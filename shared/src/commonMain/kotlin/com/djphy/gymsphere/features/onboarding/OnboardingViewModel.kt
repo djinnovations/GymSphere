@@ -65,30 +65,30 @@ class OnboardingViewModel : ViewModel() {
 
     private fun loadDraft() {
         draftManager.getDraft()?.let { draft ->
-            _uiState.update { 
+            _uiState.update {
                 draft.copy(isLoading = false)
             }
         }
     }
 
-    fun onGymNameChange(value: String) { 
-        val newState = _uiState.updateAndGet { it.copy(gymName = value) } 
+    fun onGymNameChange(value: String) {
+        val newState = _uiState.updateAndGet { it.copy(gymName = value) }
         saveAsDraft(newState)
     }
-    fun onBranchChange(value: String) { 
-        val newState = _uiState.updateAndGet { it.copy(branch = value) } 
+    fun onBranchChange(value: String) {
+        val newState = _uiState.updateAndGet { it.copy(branch = value) }
         saveAsDraft(newState)
     }
-    fun onEmailChange(value: String) { 
-        val newState = _uiState.updateAndGet { it.copy(email = value) } 
+    fun onEmailChange(value: String) {
+        val newState = _uiState.updateAndGet { it.copy(email = value) }
         saveAsDraft(newState)
     }
-    fun onPhoneChange(value: String) { 
-        val newState = _uiState.updateAndGet { it.copy(phone = value) } 
+    fun onPhoneChange(value: String) {
+        val newState = _uiState.updateAndGet { it.copy(phone = value) }
         saveAsDraft(newState)
     }
-    fun onPasswordChange(value: String) { 
-        val newState = _uiState.updateAndGet { it.copy(password = value) } 
+    fun onPasswordChange(value: String) {
+        val newState = _uiState.updateAndGet { it.copy(password = value) }
         saveAsDraft(newState)
     }
 
@@ -185,14 +185,27 @@ class OnboardingViewModel : ViewModel() {
                 val programsWithGymId = state.programs.map {
                     it.copy(gym_id = gymId)
                 }
+                // Already in Supabase (have an id) -> update them.
+                // Added just now (no id yet)     -> insert them, Supabase creates the id.
+                // Sending both in one upsert fails, because new rows would send "id": null.
+                val existingPrograms = programsWithGymId.filter { it.id != null }
+                val newPrograms = programsWithGymId.filter { it.id == null }
 
-                if (programsWithGymId.isNotEmpty()) {
-                    repository.upsertPrograms(programsWithGymId)
+                if (existingPrograms.isNotEmpty()) {
+                    repository.upsertPrograms(existingPrograms)
+                }
+                if (newPrograms.isNotEmpty()) {
+                    repository.savePrograms(newPrograms)
                 }
 
-                // 3. Success
+                // 3. Re-read from Supabase so every program now has its real id
+                val savedPrograms = repository.getPrograms(gymId)
+                originalPrograms = savedPrograms
+
+                // 4. Success
                 _uiState.update {
                     it.copy(
+                        programs = savedPrograms,
                         isLoading = false,
                         errorMessage = null
                     )
@@ -209,7 +222,7 @@ class OnboardingViewModel : ViewModel() {
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        errorMessage = e.message ?: "Profile update failed"
+                        errorMessage = "Couldn't save changes. Check your internet and try again."
                     )
                 }
             }
@@ -228,7 +241,7 @@ class OnboardingViewModel : ViewModel() {
             try {
                 // 1. Create Auth Account
                 authRepository.signUp(state.email, state.password)
-                
+
                 // 2. Register Gym Profile
                 val gymDto = GymDto(
                     name = state.gymName,
@@ -238,7 +251,7 @@ class OnboardingViewModel : ViewModel() {
                 )
                 val registeredGym = repository.registerGym(gymDto)
                 SessionManager.gymId = registeredGym.id
-                
+
                 // 3. Save Programs
                 if (state.programs.isNotEmpty()) {
                     val programsWithId = state.programs.map { it.copy(gym_id = registeredGym.id) }
@@ -260,6 +273,11 @@ class OnboardingViewModel : ViewModel() {
                 _uiState.update { it.copy(isLoading = false, errorMessage = e.message ?: "Registration failed") }
             }
         }
+    }
+
+    /** Called by the screen after the snackbar has shown the message. */
+    fun onErrorShown() {
+        _uiState.update { it.copy(errorMessage = null) }
     }
 
     fun clearPassword() {

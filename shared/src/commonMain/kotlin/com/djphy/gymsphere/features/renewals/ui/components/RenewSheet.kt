@@ -26,6 +26,7 @@ import com.djphy.gymsphere.core.designsystem.GymSphereButton
 import com.djphy.gymsphere.core.designsystem.GymSphereCard
 import com.djphy.gymsphere.features.dashboard.ui.formatIndianCurrency
 import com.djphy.gymsphere.features.members.SubscriptionPlan
+import com.djphy.gymsphere.features.members.discountPercentFor
 import com.djphy.gymsphere.features.members.ui.DynamicProgramSelector
 import com.djphy.gymsphere.features.members.ui.SubscriptionGrid
 import com.djphy.gymsphere.features.onboarding.data.model.ProgramDto
@@ -63,7 +64,12 @@ fun RenewSheet(
             }
 
             Text("Duration", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            SubscriptionGrid(selectedPlan = form.plan, onPlanSelected = onPlanSelected)
+            // Same cards as Add Member: price + "Save x%" from the selected program's own pricing
+            SubscriptionGrid(
+                selectedPlan = form.plan,
+                program = form.program,
+                onPlanSelected = onPlanSelected
+            )
 
             Text("Plan Type", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             if (form.isLoadingPrograms) {
@@ -86,7 +92,13 @@ fun RenewSheet(
                 ) {
                     Column {
                         Text("Amount to collect", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        Text(form.plan.label, style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                        // "3 Months · Save 22%" – the saving only shows if the gym set a discounted price
+                        val discount = form.program?.discountPercentFor(form.plan)
+                        Text(
+                            if (discount != null) "${form.plan.label} · Save $discount%" else form.plan.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (discount != null) Color(0xFF2E7D32) else Color.Gray
+                        )
                     }
                     Text(
                         formatIndianCurrency(form.amount),
