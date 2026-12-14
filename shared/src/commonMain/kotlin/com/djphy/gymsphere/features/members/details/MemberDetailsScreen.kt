@@ -303,6 +303,7 @@ fun MemberDetailsScreen(
             form = form,
             onPlanSelected = renewalsViewModel::onRenewPlanSelected,
             onProgramSelected = renewalsViewModel::onRenewProgramSelected,
+            onAmountChange = renewalsViewModel::onRenewAmountChange,
             onConfirm = renewalsViewModel::onConfirmRenew,
             onDismiss = renewalsViewModel::onRenewDismiss
         )

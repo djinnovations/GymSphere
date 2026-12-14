@@ -8,6 +8,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.djphy.gymsphere.core.network.supabase
 import com.djphy.gymsphere.core.session.SessionManager
 import com.djphy.gymsphere.features.members.SubscriptionPlan
+import com.djphy.gymsphere.features.members.asAmountInput
+import com.djphy.gymsphere.features.members.onlyAmount
 import com.djphy.gymsphere.features.members.subscriptionPlanFromLabel
 import com.djphy.gymsphere.features.onboarding.data.model.ProgramDto
 import com.djphy.gymsphere.features.onboarding.data.repository.GymRepository
@@ -92,7 +94,7 @@ class RenewalsViewModel(
                         program = programs.firstOrNull { it.name.equals(member.trainingType, ignoreCase = true) }
                             ?: programs.firstOrNull(),
                         isLoadingPrograms = false
-                    )
+                    ).withChartAmount()
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -102,9 +104,15 @@ class RenewalsViewModel(
         }
     }
 
-    fun onRenewPlanSelected(plan: SubscriptionPlan) = updateForm { it.copy(plan = plan) }
+    fun onRenewPlanSelected(plan: SubscriptionPlan) = updateForm { it.copy(plan = plan).withChartAmount() }
 
-    fun onRenewProgramSelected(program: ProgramDto) = updateForm { it.copy(program = program) }
+    fun onRenewProgramSelected(program: ProgramDto) = updateForm { it.copy(program = program).withChartAmount() }
+
+    /** Owner typed a different (bargained) amount. */
+    fun onRenewAmountChange(value: String) = updateForm { it.copy(amountText = value.onlyAmount(), errorMessage = null) }
+
+    /** New plan / program -> the amount field starts again from the chart price. */
+    private fun RenewalForm.withChartAmount() = copy(amountText = chartPrice.asAmountInput())
 
     fun onRenewDismiss() {
         if (_uiState.value.renewalForm?.isSaving == true) return // don't close mid-save
@@ -115,13 +123,18 @@ class RenewalsViewModel(
         val form = _uiState.value.renewalForm ?: return
         val program = form.program ?: return
         if (form.isSaving) return
+        val amount = form.amount
+        if (amount == null || amount <= 0.0) {
+            updateForm { it.copy(errorMessage = "Enter the amount collected (more than ₹0)") }
+            return
+        }
 
         viewModelScope.launch {
             updateForm { it.copy(isSaving = true, errorMessage = null) }
             try {
                 paymentRepository.recordPayment(
                     memberId = form.member.id,
-                    amount = form.amount,
+                    amount = amount,                 // what the owner typed
                     months = form.plan.months,
                     paymentType = PaymentType.RENEWAL,
                     planType = form.plan.label,

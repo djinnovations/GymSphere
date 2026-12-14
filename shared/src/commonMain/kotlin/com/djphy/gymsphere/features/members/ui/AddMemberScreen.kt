@@ -71,6 +71,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -386,11 +387,21 @@ fun AddMemberScreen(
                 containerColor = Color(0xFFF1F4F9)
             ) {
                 Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Pre-filled with the chart price; the owner can type a lower (bargained) amount
+                    ModernTextField(
+                        value = uiState.membershipAmount,
+                        onValueChange = viewModel::onMembershipAmountChange,
+                        label = "Membership amount (${planDurationText(uiState.selectedPlan.months).removePrefix("for ")})",
+                        suffix = "₹",
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    )
+                    Text(
+                        "Chart price ${formatIndianCurrency(uiState.calculatedCost)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.Gray
+                    )
                     if (uiState.pt.enabled) {
-                        TotalLine(
-                            label = "Membership (${planDurationText(uiState.selectedPlan.months).removePrefix("for ")})",
-                            amount = uiState.calculatedCost
-                        )
                         TotalLine(
                             label = "Personal Training" +
                                     (uiState.pt.sessionsCount?.let { " ($it sessions)" } ?: ""),

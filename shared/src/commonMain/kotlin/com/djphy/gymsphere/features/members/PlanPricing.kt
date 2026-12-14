@@ -30,6 +30,16 @@ fun ProgramDto.discountPercentFor(plan: SubscriptionPlan): Int? {
     return ((fullPrice - price) / fullPrice * 100).roundToInt().takeIf { it > 0 }
 }
 
+/** 2500.0 -> "2500", 2499.5 -> "2499.5" – fills the editable amount field. */
+fun Double.asAmountInput(): String = if (this % 1.0 == 0.0) toLong().toString() else toString()
+
+/** Keeps only digits and one dot, so "2,200" or "₹2200" become "2200". */
+fun String.onlyAmount(): String {
+    val cleaned = filter { it.isDigit() || it == '.' }
+    val dot = cleaned.indexOf('.')
+    return if (dot == -1) cleaned else cleaned.substring(0, dot + 1) + cleaned.substring(dot + 1).replace(".", "")
+}
+
 /** "3 Months" → SubscriptionPlan.THREE_MONTHS (defaults to Monthly). */
 fun subscriptionPlanFromLabel(label: String?): SubscriptionPlan =
     SubscriptionPlan.entries.firstOrNull { it.label.equals(label, ignoreCase = true) }

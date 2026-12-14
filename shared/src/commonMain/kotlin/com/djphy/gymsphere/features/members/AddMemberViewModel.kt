@@ -106,7 +106,8 @@ data class AddMemberUiState(
     val programs: List<ProgramDto> = emptyList(),
     val isLoadingPrograms: Boolean = false,
     val selectedProgram: ProgramDto? = null,
-    val calculatedCost: Double = 0.0,           // membership only
+    val calculatedCost: Double = 0.0,           // membership chart price
+    val membershipAmount: String = "",          // what the owner actually collects (editable, starts at chart price)
     val pt: PtForm = PtForm(),
     val trainerSuggestions: List<String> = emptyList(),
     val isLoading: Boolean = false,
@@ -117,7 +118,7 @@ data class AddMemberUiState(
     val membershipPaid: Boolean = false
 ) {
     /** Membership + PT, shown as "Total Due Today". */
-    val totalDue: Double get() = calculatedCost + pt.amountDue
+    val totalDue: Double get() = (membershipAmount.toDoubleOrNull() ?: 0.0) + pt.amountDue
 }
 
 class AddMemberViewModel : ViewModel() {
@@ -262,6 +263,11 @@ class AddMemberViewModel : ViewModel() {
         _uiState.update { it.copy(preferredTime = time) }
     }
 
+    /** Owner typed a different (bargained) membership amount. */
+    fun onMembershipAmountChange(value: String) {
+        _uiState.update { it.copy(membershipAmount = value.onlyAmount()) }
+    }
+
     fun onPlanSelected(plan: SubscriptionPlan) {
         _uiState.update { it.copy(selectedPlan = plan) }
         calculateCost()
@@ -329,7 +335,8 @@ class AddMemberViewModel : ViewModel() {
 
         val total = selectedProgram?.priceFor(selectedPlan) ?: 0.0
 
-        _uiState.update { it.copy(calculatedCost = total) }
+        // New chart price -> the amount field starts again from it
+        _uiState.update { it.copy(calculatedCost = total, membershipAmount = total.asAmountInput()) }
     }
 
     fun registerMember(onSuccess: () -> Unit) {
@@ -344,6 +351,11 @@ class AddMemberViewModel : ViewModel() {
         }
         if (state.selectedProgram == null) {
             _uiState.update { it.copy(errorMessage = "Add a program in Gym Profile before registering members") }
+            return
+        }
+        val membershipAmount = state.membershipAmount.toDoubleOrNull()
+        if (membershipAmount == null || membershipAmount <= 0.0) {
+            _uiState.update { it.copy(errorMessage = "Enter the membership amount (more than ₹0)") }
             return
         }
         state.pt.validationError?.let { error ->
@@ -362,7 +374,7 @@ class AddMemberViewModel : ViewModel() {
                 if (!state.membershipPaid) {
                     paymentRepository.recordPayment(
                         memberId = memberId,
-                        amount = state.calculatedCost,
+                        amount = membershipAmount,          // what the owner typed
                         months = state.selectedPlan.months,
                         paymentType = PaymentType.REGISTRATION,
                         planType = state.selectedPlan.label,

@@ -136,6 +136,7 @@ fun RenewalsScreen(
             form = form,
             onPlanSelected = viewModel::onRenewPlanSelected,
             onProgramSelected = viewModel::onRenewProgramSelected,
+            onAmountChange = viewModel::onRenewAmountChange,
             onConfirm = viewModel::onConfirmRenew,
             onDismiss = viewModel::onRenewDismiss
         )

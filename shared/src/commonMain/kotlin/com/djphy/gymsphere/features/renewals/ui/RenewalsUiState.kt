@@ -17,10 +17,16 @@ data class RenewalForm(
     val program: ProgramDto? = null,
     val isLoadingPrograms: Boolean = true,
     val isSaving: Boolean = false,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val amountText: String = ""               // what the owner collects (editable, starts at chart price)
 ) {
-    val amount: Double get() = program?.priceFor(plan) ?: 0.0
-    val canConfirm: Boolean get() = program != null && !isSaving
+    /** Price from the program's pricing chart. */
+    val chartPrice: Double get() = program?.priceFor(plan) ?: 0.0
+
+    /** Amount that will be saved; null while the field isn't a valid number. */
+    val amount: Double? get() = amountText.toDoubleOrNull()
+
+    val canConfirm: Boolean get() = program != null && !isSaving && (amount ?: 0.0) > 0.0
 }
 
 data class RenewalsUiState(

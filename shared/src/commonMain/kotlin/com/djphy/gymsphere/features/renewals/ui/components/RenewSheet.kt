@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -20,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.djphy.gymsphere.core.designsystem.ExpiredRed
 import com.djphy.gymsphere.core.designsystem.GymSphereButton
@@ -28,6 +30,7 @@ import com.djphy.gymsphere.features.dashboard.ui.formatIndianCurrency
 import com.djphy.gymsphere.features.members.SubscriptionPlan
 import com.djphy.gymsphere.features.members.discountPercentFor
 import com.djphy.gymsphere.features.members.ui.DynamicProgramSelector
+import com.djphy.gymsphere.features.members.ui.ModernTextField
 import com.djphy.gymsphere.features.members.ui.SubscriptionGrid
 import com.djphy.gymsphere.features.onboarding.data.model.ProgramDto
 import com.djphy.gymsphere.features.renewals.ui.RenewalForm
@@ -42,6 +45,7 @@ fun RenewSheet(
     form: RenewalForm,
     onPlanSelected: (SubscriptionPlan) -> Unit,
     onProgramSelected: (ProgramDto) -> Unit,
+    onAmountChange: (String) -> Unit,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -101,13 +105,28 @@ fun RenewSheet(
                         )
                     }
                     Text(
-                        formatIndianCurrency(form.amount),
+                        formatIndianCurrency(form.amount ?: 0.0),
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
             }
+
+            // Pre-filled with the chart price; the owner can type a lower (bargained) amount
+            ModernTextField(
+                value = form.amountText,
+                onValueChange = onAmountChange,
+                label = "Amount collected",
+                suffix = "₹",
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+            )
+            Text(
+                "Chart price ${formatIndianCurrency(form.chartPrice)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.Gray
+            )
 
             form.errorMessage?.let {
                 Text(it, color = ExpiredRed, style = MaterialTheme.typography.bodySmall)
