@@ -18,5 +18,6 @@ data class MemberInsertDto(
     val body_fat_percentage: Double? = null,
     val plan_type: String? = null,
     val training_type: String? = null,
-    val expiry_date: String? = null
+    val expiry_date: String? = null,
+    val gender: String? = null          // "male" | "female" | "other"
 )

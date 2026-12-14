@@ -12,6 +12,9 @@ import com.djphy.gymsphere.features.onboarding.data.repository.GymRepository
 import com.djphy.gymsphere.features.payments.data.repo.MembershipPaymentRepository
 import com.djphy.gymsphere.features.payments.data.repo.PaymentType
 import com.djphy.gymsphere.features.payments.data.repo.SupabaseMembershipPaymentRepository
+import com.djphy.gymsphere.features.pt.data.PtRepository
+import com.djphy.gymsphere.features.pt.data.SupabasePtRepository
+import com.djphy.gymsphere.features.pt.data.toPtMessage
 import com.djphy.gymsphere.util.toUserMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,6 +46,41 @@ enum class WeightUnit { KG, LBS }
 enum class HeightUnit { CM, FEET }
 enum class PreferredTime { MORNING, EVENING }
 
+/** Stored in members.gender as dbValue. */
+enum class Gender(val dbValue: String, val label: String) {
+    MALE("male", "Male"),
+    FEMALE("female", "Female"),
+    OTHER("other", "Other");
+
+    companion object {
+        fun fromDb(value: String?): Gender? = entries.firstOrNull { it.dbValue == value }
+    }
+}
+
+/** Optional Personal Training package sold together with the membership. */
+data class PtForm(
+    val enabled: Boolean = false,
+    val trainerName: String = "",
+    val sessions: String = "",
+    val amount: String = ""
+) {
+    val sessionsCount: Int? get() = sessions.toIntOrNull()?.takeIf { it > 0 }
+    val amountValue: Double? get() = amount.toDoubleOrNull()?.takeIf { it >= 0 }
+
+    /** ₹ added to "Total Due Today". */
+    val amountDue: Double get() = if (enabled) amountValue ?: 0.0 else 0.0
+
+    /** Error to show, or null when the PT part is OK (or switched off). */
+    val validationError: String?
+        get() = when {
+            !enabled -> null
+            trainerName.isBlank() -> "Enter the trainer's name"
+            sessionsCount == null -> "Enter the number of PT sessions"
+            amountValue == null -> "Enter the PT amount paid"
+            else -> null
+        }
+}
+
 data class AddMemberUiState(
     val name: String = "",
     val email: String = "",
@@ -57,6 +95,7 @@ data class AddMemberUiState(
     val bloodGroup: String = "",
     val goal: String = "",
     val preferredTime: PreferredTime = PreferredTime.MORNING,
+    val gender: Gender? = null,
     val bmi: String = "0.0",
     val bmiCategory: String = "Normal",
     val bmiColor: Long = 0xFF4CAF50, // Green
@@ -67,13 +106,19 @@ data class AddMemberUiState(
     val programs: List<ProgramDto> = emptyList(),
     val isLoadingPrograms: Boolean = false,
     val selectedProgram: ProgramDto? = null,
-    val calculatedCost: Double = 0.0,
+    val calculatedCost: Double = 0.0,           // membership only
+    val pt: PtForm = PtForm(),
+    val trainerSuggestions: List<String> = emptyList(),
     val isLoading: Boolean = false,
     val isSuccess: Boolean = false,
     val errorMessage: String? = null,
-    // Set after the member row is saved, so a retry only re-tries the payment
-    val savedMemberId: String? = null
-)
+    // Set after each step succeeds, so "Register Member" again only retries what failed
+    val savedMemberId: String? = null,
+    val membershipPaid: Boolean = false
+) {
+    /** Membership + PT, shown as "Total Due Today". */
+    val totalDue: Double get() = calculatedCost + pt.amountDue
+}
 
 class AddMemberViewModel : ViewModel() {
     private val _uiState = MutableStateFlow(AddMemberUiState())
@@ -81,6 +126,7 @@ class AddMemberViewModel : ViewModel() {
     private val repository = MemberRepository()
     private val paymentRepository: MembershipPaymentRepository = SupabaseMembershipPaymentRepository(supabase)
     private val gymRepository = GymRepository()
+    private val ptRepository: PtRepository = SupabasePtRepository(supabase)
 
     /**
      * Called every time the Add Member screen opens, so programs added or edited
@@ -106,6 +152,7 @@ class AddMemberViewModel : ViewModel() {
                     )
                 }
                 calculateCost()
+                loadTrainerSuggestions(gymId)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -118,6 +165,40 @@ class AddMemberViewModel : ViewModel() {
                 }
             }
         }
+    }
+
+    /** Trainer names used before, so the owner can tap instead of typing (keeps spelling the same). */
+    private suspend fun loadTrainerSuggestions(gymId: String) {
+        try {
+            val names = ptRepository.getTrainerNames(gymId)
+            _uiState.update { it.copy(trainerSuggestions = names) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            println("Add member – trainer names error: ${e.message}")   // suggestions are optional
+        }
+    }
+
+    fun onGenderSelected(gender: Gender) {
+        _uiState.update { it.copy(gender = gender) }
+    }
+
+    // ------------------------------------------------------------ PT section
+
+    fun onPtEnabledChange(enabled: Boolean) {
+        _uiState.update { it.copy(pt = it.pt.copy(enabled = enabled)) }
+    }
+
+    fun onPtTrainerChange(name: String) {
+        _uiState.update { it.copy(pt = it.pt.copy(trainerName = name)) }
+    }
+
+    fun onPtSessionsChange(value: String) {
+        _uiState.update { it.copy(pt = it.pt.copy(sessions = value.filter { c -> c.isDigit() }.take(3))) }
+    }
+
+    fun onPtAmountChange(value: String) {
+        _uiState.update { it.copy(pt = it.pt.copy(amount = value.filter { c -> c.isDigit() || c == '.' })) }
     }
 
     /** Called by the screen after the snackbar has shown the message. */
@@ -257,8 +338,16 @@ class AddMemberViewModel : ViewModel() {
             _uiState.update { it.copy(errorMessage = "Name and Phone are required") }
             return
         }
+        if (state.gender == null) {
+            _uiState.update { it.copy(errorMessage = "Select the member's gender") }
+            return
+        }
         if (state.selectedProgram == null) {
             _uiState.update { it.copy(errorMessage = "Add a program in Gym Profile before registering members") }
+            return
+        }
+        state.pt.validationError?.let { error ->
+            _uiState.update { it.copy(errorMessage = error) }
             return
         }
 
@@ -269,25 +358,41 @@ class AddMemberViewModel : ViewModel() {
                 val memberId = state.savedMemberId ?: createMember(state)
                 _uiState.update { it.copy(savedMemberId = memberId) }
 
-                // 2. Save payment + set expiry date (one Supabase function)
-                paymentRepository.recordPayment(
-                    memberId = memberId,
-                    amount = state.calculatedCost,
-                    months = state.selectedPlan.months,
-                    paymentType = PaymentType.REGISTRATION,
-                    planType = state.selectedPlan.label,
-                    trainingType = state.selectedProgram?.name
-                )
+                // 2. Save membership payment + set expiry date (skipped on retry if already paid)
+                if (!state.membershipPaid) {
+                    paymentRepository.recordPayment(
+                        memberId = memberId,
+                        amount = state.calculatedCost,
+                        months = state.selectedPlan.months,
+                        paymentType = PaymentType.REGISTRATION,
+                        planType = state.selectedPlan.label,
+                        trainingType = state.selectedProgram?.name
+                    )
+                    _uiState.update { it.copy(membershipPaid = true) }
+                }
+
+                // 3. Optional PT package + its payment (one Supabase function)
+                if (state.pt.enabled) {
+                    ptRepository.createPackage(
+                        memberId = memberId,
+                        trainerName = state.pt.trainerName,
+                        sessions = state.pt.sessionsCount!!,
+                        amount = state.pt.amountValue!!
+                    )
+                }
 
                 _uiState.update { it.copy(isLoading = false, isSuccess = true) }
                 resetFields()
                 onSuccess()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 e.printStackTrace()
-                val message = if (_uiState.value.savedMemberId != null) {
-                    "Member saved, but payment failed. Tap Register Member again to retry."
-                } else {
-                    e.toUserMessage("Failed to register member")
+                val current = _uiState.value
+                val message = when {
+                    current.membershipPaid -> e.toPtMessage("Member saved, but the PT package failed. Tap Register Member again to retry.")
+                    current.savedMemberId != null -> "Member saved, but payment failed. Tap Register Member again to retry."
+                    else -> e.toUserMessage("Failed to register member")
                 }
                 _uiState.update { it.copy(isLoading = false, errorMessage = message) }
             }
@@ -309,14 +414,21 @@ class AddMemberViewModel : ViewModel() {
             height = state.height.toDoubleOrNull() ?: 0.0,
             body_fat_percentage = state.bodyFat.toDoubleOrNull(),
             plan_type = state.selectedPlan.label,
-            training_type = state.selectedProgram?.name ?: "Basic"
+            training_type = state.selectedProgram?.name ?: "Basic",
+            gender = state.gender?.dbValue
         )
         return repository.addMember(memberDto).id!!
     }
 
     /** Clears the form but keeps the loaded programs for the next member. */
     private fun resetFields() {
-        _uiState.update { AddMemberUiState(programs = it.programs, selectedProgram = it.programs.firstOrNull()) }
+        _uiState.update {
+            AddMemberUiState(
+                programs = it.programs,
+                selectedProgram = it.programs.firstOrNull(),
+                trainerSuggestions = it.trainerSuggestions
+            )
+        }
         calculateCost()
     }
 }

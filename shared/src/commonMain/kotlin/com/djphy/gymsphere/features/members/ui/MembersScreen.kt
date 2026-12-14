@@ -40,8 +40,9 @@ fun MembersScreen(
     onNavigateToAttendance: () -> Unit = {},
     onNavigateToReports: () -> Unit = {},
     onNavigateToRenewals: () -> Unit = {},
+    onNavigateToGymProfile: () -> Unit = {},
     onAddMemberClick: () -> Unit = {},
-    onNavigateToGymProfile: () -> Unit = {}
+    onMemberClick: (memberId: String) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -61,12 +62,7 @@ fun MembersScreen(
                                 .background(MaterialTheme.colorScheme.primary),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                Icons.Default.Person,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Icon(Icons.Default.Person, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                         }
                     }
                 },
@@ -151,7 +147,7 @@ fun MembersScreen(
                         contentPadding = PaddingValues(bottom = 80.dp)
                     ) {
                         items(uiState.filteredMembers, key = { it.id }) { member ->
-                            MemberCard(member)
+                            MemberCard(member, onClick = { onMemberClick(member.id) })
                         }
                     }
                 }
@@ -236,8 +232,14 @@ private val AmberText = Color(0xFFE65100)
 private val RedText = Color(0xFFD32F2F)
 
 @Composable
-fun MemberCard(member: MemberOverviewDto) {
-    GymSphereCard(modifier = Modifier.fillMaxWidth(), containerColor = Color.White) {
+fun MemberCard(member: MemberOverviewDto, onClick: () -> Unit = {}) {
+    GymSphereCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick),
+        containerColor = Color.White
+    ) {
         Column(modifier = Modifier.padding(16.dp)) {
             // Name, phone, status badge
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -309,9 +311,9 @@ fun MemberCard(member: MemberOverviewDto) {
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Last visit (red when 14+ days or never)
+            // Last visit (red when 14+ days or never) + PT chip
             val visitWarning = member.daysSinceVisit == null || member.daysSinceVisit >= 14
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     if (visitWarning) Icons.Default.Warning else Icons.Default.Schedule,
                     contentDescription = null,
@@ -322,8 +324,20 @@ fun MemberCard(member: MemberOverviewDto) {
                 Text(
                     "Last visit: ${member.lastVisitText}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (visitWarning) RedText else Color.Gray
+                    color = if (visitWarning) RedText else Color.Gray,
+                    modifier = Modifier.weight(1f)
                 )
+                if (member.ptRemaining != null) {
+                    Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFFFFF3E0)) {
+                        Text(
+                            "PT · ${member.ptRemaining} left",
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AmberText,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
             }
         }
     }

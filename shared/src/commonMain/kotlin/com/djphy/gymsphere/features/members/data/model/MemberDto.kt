@@ -27,5 +27,7 @@ data class MemberDto(
     val joined_at: String? = null,
     val expiry_date: String? = null,
 
-    val status: String = "active"
+    val status: String = "active",
+
+    val gender: String? = null          // "male" | "female" | "other"
 )

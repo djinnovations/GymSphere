@@ -5,6 +5,7 @@ import com.djphy.gymsphere.core.session.SessionManager
 import com.djphy.gymsphere.features.members.data.model.MemberDto
 import com.djphy.gymsphere.features.members.data.model.MemberInsertDto
 import com.djphy.gymsphere.features.members.data.model.MemberOverviewDto
+import com.djphy.gymsphere.features.members.data.model.MemberUpdateDto
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.query.Order
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +44,26 @@ class MemberRepository {
             filter { eq("gym_id", gymId) }
             order("name", Order.ASCENDING)
         }.decodeList<MemberOverviewDto>()
+    }
+
+    /** One member from the member_overview view (for Member Details). */
+    suspend fun getMemberOverview(memberId: String): MemberOverviewDto? =
+        supabase.from("member_overview").select {
+            filter { eq("id", memberId) }
+            limit(1)
+        }.decodeList<MemberOverviewDto>().firstOrNull()
+
+    /** Full member row (for Edit Member). */
+    suspend fun getMember(memberId: String): MemberDto? =
+        supabase.from("members").select {
+            filter { eq("id", memberId) }
+            limit(1)
+        }.decodeList<MemberDto>().firstOrNull()
+
+    suspend fun updateMember(memberId: String, update: MemberUpdateDto) {
+        supabase.from("members").update(update) {
+            filter { eq("id", memberId) }
+        }
     }
 
     suspend fun addMember(member: MemberInsertDto): MemberDto {

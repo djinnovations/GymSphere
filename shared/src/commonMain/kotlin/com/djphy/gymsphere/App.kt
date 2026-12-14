@@ -12,6 +12,8 @@ import com.djphy.gymsphere.features.attendance.ui.AttendanceScreen
 import com.djphy.gymsphere.features.auth.AuthViewModel
 import com.djphy.gymsphere.features.auth.ui.LoginFlow
 import com.djphy.gymsphere.features.dashboard.ui.DashboardScreen
+import com.djphy.gymsphere.features.members.details.MemberDetailsScreen
+import com.djphy.gymsphere.features.members.edit.EditMemberScreen
 import com.djphy.gymsphere.features.members.ui.AddMemberScreen
 import com.djphy.gymsphere.features.members.ui.MembersScreen
 import com.djphy.gymsphere.features.onboarding.OnboardingViewModel
@@ -39,6 +41,8 @@ sealed class Screen {
     object Attendance : Screen()
     object Reports : Screen()
     object Renewals : Screen()
+    data class MemberDetails(val memberId: String) : Screen()
+    data class EditMember(val memberId: String) : Screen()
 }
 
 @Composable
@@ -84,6 +88,14 @@ private fun AuthenticatedApp() {
         when (val screen = currentScreen) {
             is Screen.AddProgram -> {
                 currentScreen = Screen.Onboarding
+            }
+
+            is Screen.MemberDetails -> {
+                currentScreen = Screen.Members
+            }
+
+            is Screen.EditMember -> {
+                currentScreen = Screen.MemberDetails(screen.memberId)
             }
 
             is Screen.Reports, Screen.Renewals,
@@ -143,6 +155,26 @@ private fun AuthenticatedApp() {
             },
             onNavigateToGymProfile = {
                 currentScreen = Screen.Onboarding
+            },
+            onMemberClick = { memberId ->
+                currentScreen = Screen.MemberDetails(memberId)
+            }
+        )
+
+        is Screen.MemberDetails -> MemberDetailsScreen(
+            memberId = screen.memberId,
+            onBack = {
+                currentScreen = Screen.Members
+            },
+            onEditClick = { memberId ->
+                currentScreen = Screen.EditMember(memberId)
+            }
+        )
+
+        is Screen.EditMember -> EditMemberScreen(
+            memberId = screen.memberId,
+            onBack = {
+                currentScreen = Screen.MemberDetails(screen.memberId)
             }
         )
 

@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.MonitorWeight
@@ -51,6 +52,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -79,6 +81,7 @@ import com.djphy.gymsphere.core.designsystem.GymSphereCard
 import com.djphy.gymsphere.features.dashboard.ui.formatIndianCurrency
 import com.djphy.gymsphere.features.members.AddMemberUiState
 import com.djphy.gymsphere.features.members.AddMemberViewModel
+import com.djphy.gymsphere.features.members.Gender
 import com.djphy.gymsphere.features.members.HeightUnit
 import com.djphy.gymsphere.features.members.PreferredTime
 import com.djphy.gymsphere.features.members.SubscriptionPlan
@@ -86,6 +89,7 @@ import com.djphy.gymsphere.features.members.WeightUnit
 import com.djphy.gymsphere.features.members.discountPercentFor
 import com.djphy.gymsphere.features.members.priceFor
 import com.djphy.gymsphere.features.onboarding.data.model.ProgramDto
+import com.djphy.gymsphere.features.pt.ui.PtPackageFields
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -209,6 +213,11 @@ fun AddMemberScreen(
                         modifier = Modifier.weight(0.6f)
                     )
                 }
+
+                GenderSelector(
+                    selected = uiState.gender,
+                    onSelected = viewModel::onGenderSelected
+                )
 
                 ModernTextField(
                     value = uiState.notes,
@@ -336,30 +345,80 @@ fun AddMemberScreen(
                 )
             }
 
+            // ---------------- Personal Training (optional)
+            SectionHeader(icon = Icons.Default.FitnessCenter, title = "Personal Training", color = Color(0xFFE65100))
+
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Add a PT package", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Sessions with a trainer, paid upfront",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.Gray
+                        )
+                    }
+                    Switch(
+                        checked = uiState.pt.enabled,
+                        onCheckedChange = viewModel::onPtEnabledChange
+                    )
+                }
+
+                if (uiState.pt.enabled) {
+                    PtPackageFields(
+                        trainerName = uiState.pt.trainerName,
+                        sessions = uiState.pt.sessions,
+                        amount = uiState.pt.amount,
+                        trainerSuggestions = uiState.trainerSuggestions,
+                        onTrainerChange = viewModel::onPtTrainerChange,
+                        onSessionsChange = viewModel::onPtSessionsChange,
+                        onAmountChange = viewModel::onPtAmountChange
+                    )
+                }
+            }
+
+            // ---------------- Total
             GymSphereCard(
                 modifier = Modifier.fillMaxWidth(),
                 containerColor = Color(0xFFF1F4F9)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(20.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Total Due Today", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            formatIndianCurrency(uiState.calculatedCost),   // "₹2,850"
-                            style = MaterialTheme.typography.displayMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
+                Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (uiState.pt.enabled) {
+                        TotalLine(
+                            label = "Membership (${planDurationText(uiState.selectedPlan.months).removePrefix("for ")})",
+                            amount = uiState.calculatedCost
                         )
-                        Text(
-                            planDurationText(uiState.selectedPlan.months),  // "for 3 months"
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.Gray
+                        TotalLine(
+                            label = "Personal Training" +
+                                    (uiState.pt.sessionsCount?.let { " ($it sessions)" } ?: ""),
+                            amount = uiState.pt.amountDue
                         )
+                        HorizontalDivider(color = Color.LightGray.copy(alpha = 0.5f))
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Total Due Today", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                formatIndianCurrency(uiState.totalDue),   // "₹7,500"
+                                style = MaterialTheme.typography.displayMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            if (!uiState.pt.enabled) {
+                                Text(
+                                    planDurationText(uiState.selectedPlan.months),  // "for 3 months"
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.Gray
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -374,6 +433,48 @@ fun AddMemberScreen(
                 containerColor = Color.White
             ) {
                 BmiDetailsContent(uiState)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TotalLine(label: String, amount: Double) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = Color.Gray)
+        Text(formatIndianCurrency(amount), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** Male / Female / Other – same look as the Morning / Evening buttons. Also used by Edit Member. */
+@Composable
+fun GenderSelector(selected: Gender?, onSelected: (Gender) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Gender", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Gender.entries.forEach { gender ->
+                val isSelected = gender == selected
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.White)
+                        .border(
+                            1.dp,
+                            if (isSelected) MaterialTheme.colorScheme.primary else Color.LightGray.copy(alpha = 0.5f),
+                            RoundedCornerShape(12.dp)
+                        )
+                        .clickable { onSelected(gender) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        gender.label,
+                        color = if (isSelected) Color.White else Color.Black,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
     }
